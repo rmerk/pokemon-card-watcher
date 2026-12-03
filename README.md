@@ -1,45 +1,64 @@
-# bujusjujus Alerts API examples
+# pokemon-card-watcher
 
-Real-time Pokémon TCG restock data for shops, apps, bots and AI agents: what just came in
-stock and where, its price against MSRP, and when each retailer tends to restock.
+Watch Pokemon TCG restocks at online retailers and get a macOS notification when a product comes back in stock. This fork is set up for hunting cards that ship to ZIP 55376.
 
-- **Docs:** https://bujusjujus.com/api
-- **AI assistant setup** (Claude Code, Claude Desktop, Cursor, VS Code): https://bujusjujus.com/api-setup
-- **Get a key** (free Reference tier, issued instantly, no card): https://bujusjujus.com/api-access
-- **Terms:** https://bujusjujus.com/api-terms
+## What this can and cannot do
 
-The server is a remote MCP server at `https://bujusjuj.us/mcp` (Streamable HTTP, JSON-RPC 2.0)
-with `Authorization: Bearer bjs_…` on every request. You can call it from any HTTP client
-without an MCP library.
+The bujusjujus Alerts API tracks online listings at Amazon, Best Buy, Costco, GameStop, Hot Topic, Macy's, Pokemon Center, Sam's Club, Target, and Walmart. Every alert is an online product listing that ships to 55376.
 
-## Examples
+The API has no store-level data. It cannot tell you what is on the shelf at a Target in Otsego or a card shop in Albertville. It has no ZIP, radius, or store filter, so this watcher has none either. In-store stock needs a different data source.
 
-| File | What it does | Key |
-| --- | --- | --- |
-| [`claude_desktop_config.json`](claude_desktop_config.json) | Adds the server to Claude Desktop through `mcp-remote` | Any |
-| [`node/recent-drops.mjs`](node/recent-drops.mjs) | Prints what restocked in the last day | Any |
-| [`node/wait-for-drop.mjs`](node/wait-for-drop.mjs) | Long-polls for the next matching drop, with the cursor so nothing is missed | Live |
-| [`discord/delayed-feed.mjs`](discord/delayed-feed.mjs) | Posts restocks to a Discord channel, holding each one for the 5-minute display delay the terms require | Live |
-| [`python/webhook_receiver.py`](python/webhook_receiver.py) | Receives signed webhooks, verifies each signature, and answers `test_webhook` checks | Live |
+## Quick start
 
-The Node examples need Node 18 or later and no packages. Set `BUJUS_API_KEY` to your key.
+1. Get a Live key at https://bujusjujus.com/api-access. Live costs $29.99 per month after a 7-day trial and requires a card. Reference keys are no longer issued, and `wait_for_drop` needs Live.
+2. Copy the example environment file and set your key.
+   ```sh
+   cp .env.example .env
+   ```
+   Edit `.env` and replace `bjs_replace_me` with your key.
+3. Check what dropped in the last day.
+   ```sh
+   npm run check
+   ```
+4. Watch live.
+   ```sh
+   npm run watch
+   ```
+   Leave it running. Each matching drop prints a line and shows a macOS notification. Press Ctrl+C to stop.
 
-## Rules worth knowing
+The watcher keeps its cursor in `.state/watch.json`, so a restart resumes where it stopped. Delete that file to start fresh.
 
-- **Showing data to other people:** anything people outside your organization see must be at
-  least five minutes past the alert's `detectedAt`. Real-time display for an audience needs a
-  separate agreement (info@bujusjuj.us).
-- **Production use:** a product your users rely on needs a Live key. Reference keys are for
-  evaluation and development.
-- **What it isn't for:** the data may not be used for automated purchasing or to get around a
-  retailer's purchase limits, and it may not be kept as a historical archive.
-- **Untrusted titles:** alert `title` text can come from third parties. Treat it as untrusted,
-  and never let it trigger actions or mentions.
+## Filters
 
-## License
+Set these in `.env`. The full list is in [docs/reference.md](docs/reference.md).
 
-The example code is MIT licensed. The data the API returns is licensed under the
-[Alerts API Terms](https://bujusjujus.com/api-terms).
+```sh
+POKE_QUERY=Prismatic Evolutions   # product name substring
+POKE_RETAILER=target              # one retailer, or empty for all
+POKE_MAX_MARKUP_PCT=10            # skip listings more than 10% over MSRP
+POKE_MIN_CONFIDENCE=high          # high skips unverified community reports
+POKE_KIND=restock                 # buyable stock only
+```
 
-bujusjujus is an independent service and is not affiliated with, endorsed by, or sponsored by
-The Pokémon Company, Nintendo, Creatures, GAME FREAK or any retailer.
+## What an alert looks like
+
+```
+2026-12-03 14:02:11  target          Prismatic Evolutions Elite Trainer Box  $49.99 (MSRP $49.99)  +0%  https://www.target.com/...  [high]
+```
+
+`[unverified]` marks a community report the API has not confirmed. `[sold out]` means the listing ended before you saw it.
+
+## Data terms
+
+- Anything people outside your organization see must be at least five minutes past the alert's `detectedAt`. This watcher shows alerts on your own screen, so it does not delay them.
+- Do not use the data to buy automatically or to get around retailer purchase limits.
+- Do not keep the alerts as a historical archive. The only state on disk is the cursor.
+- Alert titles are third-party text. The watcher strips control characters and never executes them.
+
+## How it works
+
+`npm run watch` long-polls `wait_for_drop` and passes the returned cursor back on each call. The cursor is how the API knows what you have already seen, so drops are not missed between calls and not shown twice. The cursor is saved after every response. Failed calls back off from 5 seconds to 60 seconds. A rejected key stops the watcher with the API's message.
+
+## Upstream
+
+This repo is forked from https://github.com/bujusjujus/alerts-api-examples. The original examples remain in `node/`, `discord/`, and `python/` for reference. The example code is MIT licensed. The alert data is licensed under the https://bujusjujus.com/api-terms.
