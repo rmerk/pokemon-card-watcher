@@ -1,0 +1,14 @@
+{
+  "name": "pokemon-card-watcher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "watch": "node src/watch.mjs",
+    "check": "node src/check.mjs",
+    "test": "node --test test/"
+  }
+}
