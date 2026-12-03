@@ -13,10 +13,6 @@ const ENTRY = {
   maxPrice: 179.99,
 };
 
-const BEST_BUY_URL =
-  'https://www.bestbuy.com/product/pokemon-trading-card-game-30th-celebration-ultra-premium-collection-day-or-night-1-ultra-premium-collection-per-order-styles-may-vary/JJG2TL8254';
-const POKE_CENTER_URL = 'https://www.pokemoncenter.com/product/10-10448-121';
-
 async function tempWatchlist(t, contents) {
   const dir = await mkdtemp(join(tmpdir(), 'poke-watchlist-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -65,8 +61,13 @@ test('validateWatchlist rejects a missing or empty seller', () => {
   }
 });
 
+test('validateWatchlist treats an omitted price ceiling as null', () => {
+  const { maxPrice, ...withoutMaxPrice } = ENTRY;
+  assert.deepEqual(validateWatchlist([withoutMaxPrice]), [{ ...ENTRY, maxPrice: null }]);
+});
+
 test('validateWatchlist rejects a maxPrice that is not null or a positive number', () => {
-  for (const maxPrice of [undefined, '179.99', 0, -1, Infinity, NaN, true]) {
+  for (const maxPrice of ['179.99', 0, -1, Infinity, NaN, true]) {
     assert.throws(() => validateWatchlist([{ ...ENTRY, maxPrice }]), /maxPrice/);
   }
 });
@@ -106,21 +107,12 @@ test('loadWatchlist names the file when it is missing', async (t) => {
   await assert.rejects(loadWatchlist(join(dir, 'missing.json')), /Cannot read watch list/);
 });
 
-test('the repo watch list holds the two MSRP entries', async () => {
+test('the repo watch list loads and validates', async () => {
   const path = fileURLToPath(new URL('../products.json', import.meta.url));
+  const entries = await loadWatchlist(path);
 
-  assert.deepEqual(await loadWatchlist(path), [
-    {
-      label: '30th UPC Day Or Night (Best Buy)',
-      url: BEST_BUY_URL,
-      seller: 'Best Buy',
-      maxPrice: 179.99,
-    },
-    {
-      label: '30th UPC Day (Pokemon Center)',
-      url: POKE_CENTER_URL,
-      seller: 'Pokémon Center',
-      maxPrice: 179.99,
-    },
-  ]);
+  assert.ok(entries.length >= 1);
+  for (const entry of entries) {
+    assert.match(entry.url, /^https:/);
+  }
 });

@@ -1,4 +1,4 @@
-function parseOffer(value, index) {
+export function parseOffer(value, index) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(`Fetcher returned offers[${index}] that is not an object`);
   }
@@ -37,7 +37,7 @@ export function parseSnapshot(payload, { url, now }) {
   return {
     name: payload.name,
     url,
-    checkedAt: now instanceof Date ? now.toISOString() : now,
+    checkedAt: now.toISOString(),
     offers: payload.offers.map((offer, index) => parseOffer(offer, index)),
   };
 }

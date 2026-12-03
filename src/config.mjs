@@ -49,6 +49,7 @@ export function readConfig(env = process.env) {
     pythonPath: readString(env, 'CLOAKBROWSER_PYTHON') || DEFAULT_PYTHON,
     fetcherTimeoutSec: readInteger(env, 'POKE_FETCH_TIMEOUT_SEC', 90, 10, 300),
     leadsUrl: readString(env, 'POKE_LEADS_URL') || 'https://nitter.tiekoetter.is/PokemonRestocks',
+    leadsFetcherPath: readString(env, 'POKE_LEADS_FETCHER_PATH') || 'fetcher/fetch_leads.py',
     leadsKeywords: readKeywords(env, 'POKE_LEADS_KEYWORDS', 'target,walmart'),
     leadsIntervalSec: readInteger(env, 'POKE_LEADS_INTERVAL_SEC', 600, 60, 3600),
     leadsEnabled: readBoolean(env, 'POKE_LEADS_ENABLED', true),

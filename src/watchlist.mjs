@@ -31,7 +31,7 @@ function readEntry(value, index) {
     throw new Error(`${where} (${label}) needs a non-empty seller`);
   }
 
-  const maxPrice = value.maxPrice;
+  const maxPrice = value.maxPrice ?? null;
   if (
     maxPrice !== null &&
     !(typeof maxPrice === 'number' && Number.isFinite(maxPrice) && maxPrice > 0)

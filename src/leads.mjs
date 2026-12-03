@@ -1,16 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { writeJsonAtomic } from './state-file.mjs';
+import { preview } from './text.mjs';
 
 const MAX_SEEN = 500;
-const PREVIEW_LENGTH = 160;
-
-function oneLine(value) {
-  return String(value)
-    .replace(/\p{Cc}/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 function matchKeyword(text, keywords) {
   const haystack = text.toLowerCase();
@@ -21,17 +13,11 @@ function matchKeyword(text, keywords) {
   return null;
 }
 
+// X status ids are decimal and grow with time, so a longer id is newer.
 function compareIdsNewestFirst(a, b) {
-  // X status ids grow with time, so a numeric sort is newest first. A
-  // non-numeric id keeps the order it arrived in.
-  try {
-    const left = BigInt(a);
-    const right = BigInt(b);
-    if (left === right) return 0;
-    return left > right ? -1 : 1;
-  } catch {
-    return 0;
-  }
+  if (a.length !== b.length) return b.length - a.length;
+  if (a === b) return 0;
+  return a < b ? 1 : -1;
 }
 
 function compareNewestFirst(a, b) {
@@ -63,6 +49,9 @@ function parsePost(post, index) {
       throw new Error(`Lead fetcher returned posts[${index}].${field} that is not a string`);
     }
   }
+  if (!/^\d+$/.test(post.id)) {
+    throw new Error(`Lead fetcher returned posts[${index}].id that is not a numeric status id`);
+  }
   return { id: post.id, at: post.at, text: post.text, url: post.url };
 }
 
@@ -91,7 +80,7 @@ async function loadSeen(path, log) {
   try {
     text = await readFile(path, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return [];
+    if (err.code === 'ENOENT') return { seen: [], seeded: true };
     throw err;
   }
 
@@ -100,24 +89,17 @@ async function loadSeen(path, log) {
     value = JSON.parse(text);
   } catch {
     log(`Lead state ${path} is not valid JSON. Seeding it from this check.`);
-    return [];
+    return { seen: [], seeded: true };
   }
   if (!isLeadState(value)) {
     log(`Lead state ${path} does not hold a seen list. Seeding it from this check.`);
-    return [];
+    return { seen: [], seeded: true };
   }
-  return value.seen;
+  return { seen: value.seen, seeded: false };
 }
 
 function capSeen(ids) {
   return [...new Set(ids)].sort(compareIdsNewestFirst).slice(0, MAX_SEEN);
-}
-
-async function saveSeen(path, seen) {
-  await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(tmp, JSON.stringify({ seen }, null, 2) + '\n');
-  await rename(tmp, path);
 }
 
 export async function runLeadFeed({
@@ -128,7 +110,7 @@ export async function runLeadFeed({
   log = console.log,
   now = () => new Date(),
 }) {
-  const seen = await loadSeen(statePath, log);
+  const { seen, seeded } = await loadSeen(statePath, log);
 
   let posts;
   try {
@@ -139,7 +121,6 @@ export async function runLeadFeed({
   }
 
   const matching = selectNewPosts(posts, seen, keywords);
-  const seeded = seen.length === 0;
 
   if (seeded) {
     const newest = matching[0];
@@ -148,8 +129,7 @@ export async function runLeadFeed({
     } else {
       log(
         `Lead feed seeded with ${matching.length} matching posts. Newest: ` +
-          `${matchKeyword(newest.text, keywords)}  ` +
-          `${oneLine(newest.text.slice(0, PREVIEW_LENGTH))}  ${newest.url}`,
+          `${matchKeyword(newest.text, keywords)}  ${preview(newest.text)}  ${newest.url}`,
       );
     }
   } else {
@@ -158,5 +138,5 @@ export async function runLeadFeed({
     }
   }
 
-  await saveSeen(statePath, capSeen([...posts.map((post) => post.id), ...seen]));
+  await writeJsonAtomic(statePath, { seen: capSeen([...posts.map((post) => post.id), ...seen]) });
 }

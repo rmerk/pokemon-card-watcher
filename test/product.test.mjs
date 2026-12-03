@@ -21,7 +21,7 @@ const WETHEHOBBY = {
 const VALID = { ok: true, name: NAME, offers: [WETHEHOBBY, BEST_BUY] };
 
 test('parseSnapshot returns a snapshot with every offer for a valid payload', () => {
-  assert.deepEqual(parseSnapshot(VALID, { url: URL, now: NOW }), {
+  assert.deepEqual(parseSnapshot(VALID, { url: URL, now: new Date(NOW) }), {
     name: NAME,
     url: URL,
     checkedAt: NOW,
@@ -29,52 +29,47 @@ test('parseSnapshot returns a snapshot with every offer for a valid payload', ()
   });
 });
 
-test('parseSnapshot accepts a Date for checkedAt', () => {
-  const snapshot = parseSnapshot(VALID, { url: URL, now: new Date(NOW) });
-  assert.equal(snapshot.checkedAt, NOW);
-});
-
 test('parseSnapshot keeps an offer whose fields are all null', () => {
   const offer = { sku: null, price: null, availability: null, seller: null };
-  const snapshot = parseSnapshot({ ...VALID, offers: [offer] }, { url: URL, now: NOW });
+  const snapshot = parseSnapshot({ ...VALID, offers: [offer] }, { url: URL, now: new Date(NOW) });
 
   assert.deepEqual(snapshot.offers, [offer]);
 });
 
 test('parseSnapshot rejects a failed fetch with the fetcher error', () => {
   assert.throws(
-    () => parseSnapshot({ ok: false, error: 'Best Buy blocked the request' }, { url: URL, now: NOW }),
+    () => parseSnapshot({ ok: false, error: 'Best Buy blocked the request' }, { url: URL, now: new Date(NOW) }),
     /Best Buy blocked the request/,
   );
 });
 
 test('parseSnapshot rejects a payload with no ok flag', () => {
   const { ok, ...withoutOk } = VALID;
-  assert.throws(() => parseSnapshot(withoutOk, { url: URL, now: NOW }), /failure/);
-  assert.throws(() => parseSnapshot(null, { url: URL, now: NOW }), /failure/);
+  assert.throws(() => parseSnapshot(withoutOk, { url: URL, now: new Date(NOW) }), /failure/);
+  assert.throws(() => parseSnapshot(null, { url: URL, now: new Date(NOW) }), /failure/);
 });
 
 test('parseSnapshot rejects a name that is not a string', () => {
-  assert.throws(() => parseSnapshot({ ...VALID, name: null }, { url: URL, now: NOW }), /name/);
+  assert.throws(() => parseSnapshot({ ...VALID, name: null }, { url: URL, now: new Date(NOW) }), /name/);
 });
 
 test('parseSnapshot rejects offers that are not an array', () => {
-  assert.throws(() => parseSnapshot({ ...VALID, offers: null }, { url: URL, now: NOW }), /offers/);
-  assert.throws(() => parseSnapshot({ ...VALID, offers: {} }, { url: URL, now: NOW }), /offers/);
+  assert.throws(() => parseSnapshot({ ...VALID, offers: null }, { url: URL, now: new Date(NOW) }), /offers/);
+  assert.throws(() => parseSnapshot({ ...VALID, offers: {} }, { url: URL, now: new Date(NOW) }), /offers/);
 });
 
 test('parseSnapshot rejects an offer that is not an object', () => {
-  assert.throws(() => parseSnapshot({ ...VALID, offers: [null] }, { url: URL, now: NOW }), /offers\[0\]/);
-  assert.throws(() => parseSnapshot({ ...VALID, offers: ['offer'] }, { url: URL, now: NOW }), /offers\[0\]/);
+  assert.throws(() => parseSnapshot({ ...VALID, offers: [null] }, { url: URL, now: new Date(NOW) }), /offers\[0\]/);
+  assert.throws(() => parseSnapshot({ ...VALID, offers: ['offer'] }, { url: URL, now: new Date(NOW) }), /offers\[0\]/);
 });
 
 test('parseSnapshot rejects a sku that is not null or a string', () => {
   assert.throws(
-    () => parseSnapshot({ ...VALID, offers: [{ ...BEST_BUY, sku: 6606082 }] }, { url: URL, now: NOW }),
+    () => parseSnapshot({ ...VALID, offers: [{ ...BEST_BUY, sku: 6606082 }] }, { url: URL, now: new Date(NOW) }),
     /sku/,
   );
   assert.throws(
-    () => parseSnapshot({ ...VALID, offers: [{ ...BEST_BUY, sku: undefined }] }, { url: URL, now: NOW }),
+    () => parseSnapshot({ ...VALID, offers: [{ ...BEST_BUY, sku: undefined }] }, { url: URL, now: new Date(NOW) }),
     /sku/,
   );
 });
@@ -82,7 +77,7 @@ test('parseSnapshot rejects a sku that is not null or a string', () => {
 test('parseSnapshot rejects a price that is not null or a finite number', () => {
   for (const price of ['49.99', Infinity, NaN]) {
     assert.throws(
-      () => parseSnapshot({ ...VALID, offers: [{ ...BEST_BUY, price }] }, { url: URL, now: NOW }),
+      () => parseSnapshot({ ...VALID, offers: [{ ...BEST_BUY, price }] }, { url: URL, now: new Date(NOW) }),
       /price/,
     );
   }
@@ -90,14 +85,14 @@ test('parseSnapshot rejects a price that is not null or a finite number', () => 
 
 test('parseSnapshot rejects an availability that is not null or a string', () => {
   assert.throws(
-    () => parseSnapshot({ ...VALID, offers: [{ ...BEST_BUY, availability: 1 }] }, { url: URL, now: NOW }),
+    () => parseSnapshot({ ...VALID, offers: [{ ...BEST_BUY, availability: 1 }] }, { url: URL, now: new Date(NOW) }),
     /availability/,
   );
 });
 
 test('parseSnapshot rejects a seller that is not null or a string', () => {
   assert.throws(
-    () => parseSnapshot({ ...VALID, offers: [{ ...BEST_BUY, seller: 1 }] }, { url: URL, now: NOW }),
+    () => parseSnapshot({ ...VALID, offers: [{ ...BEST_BUY, seller: 1 }] }, { url: URL, now: new Date(NOW) }),
     /seller/,
   );
 });
@@ -107,7 +102,7 @@ test('parseSnapshot names the offer index in the error', () => {
     () =>
       parseSnapshot(
         { ...VALID, offers: [BEST_BUY, { ...WETHEHOBBY, price: '469.95' }] },
-        { url: URL, now: NOW },
+        { url: URL, now: new Date(NOW) },
       ),
     /offers\[1\]\.price/,
   );

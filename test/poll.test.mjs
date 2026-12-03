@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { runPoller } from '../src/poll.mjs';
-import { parseSnapshot, selectOffer } from '../src/product.mjs';
+import { makeProductFetcher } from '../src/fetcher.mjs';
 
 const BEST_BUY_URL =
   'https://www.bestbuy.com/product/pokemon-trading-card-game-30th-celebration-ultra-premium-collection-day-or-night-1-ultra-premium-collection-per-order-styles-may-vary/JJG2TL8254';
@@ -84,17 +84,14 @@ function poll({
   });
 }
 
-function fetchFromPayloads(payloads, now = T0) {
-  return async (entry) => {
-    const snapshot = parseSnapshot(payloads[entry.url], { url: entry.url, now });
-    return {
-      label: entry.label,
-      name: snapshot.name,
-      url: snapshot.url,
-      checkedAt: snapshot.checkedAt,
-      offer: selectOffer(snapshot.offers, { seller: entry.seller, maxPrice: entry.maxPrice }),
-    };
-  };
+function fetchFromPayloads(payloads, now = new Date(T0)) {
+  return makeProductFetcher({
+    runFetcher: async ({ url }) => payloads[url],
+    pythonPath: 'python',
+    fetcherPath: 'fetcher.py',
+    timeoutMs: 1000,
+    now: () => now,
+  });
 }
 
 test('the first check of each url seeds it silently and saves the watch-list state shape', async (t) => {
@@ -340,7 +337,7 @@ test('a failing entry backs off on its own schedule while the other entry keeps 
   const attempts = [];
   const logs = [];
 
-  await runPoller({
+  const summary = await runPoller({
     watchlist: [BEST_BUY, POKE_CENTER],
     statePath,
     intervalMs: 10_000,
@@ -358,10 +355,58 @@ test('a failing entry backs off on its own schedule while the other entry keeps 
     log: (line) => logs.push(line),
   });
 
+  assert.deepEqual(summary, { attempted: 6, failed: 2 });
   assert.equal(attempts.filter((url) => url === BEST_BUY_URL).length, 2);
   assert.equal(attempts.filter((url) => url === POKE_CENTER_URL).length, 4);
   assert.ok(logs.some((line) => line.includes('retrying in 30s')));
-  assert.ok(logs.some((line) => line.includes('retrying in 60s')));
+  assert.ok(logs.every((line) => !line.includes('retrying in 60s')), logs.join('\n'));
+});
+
+test('a failed check in a single iteration reports the failure and promises no retry', async (t) => {
+  const statePath = await tempStatePath(t);
+  const logs = [];
+
+  const summary = await runPoller({
+    watchlist: [BEST_BUY],
+    fetchProduct: async () => {
+      throw new Error('Best Buy blocked the request');
+    },
+    notifier: () => {},
+    statePath,
+    intervalMs: 10_000,
+    iterations: 1,
+    now: () => 0,
+    log: (line) => logs.push(line),
+  });
+
+  assert.deepEqual(summary, { attempted: 1, failed: 1 });
+  assert.ok(logs.every((line) => !line.includes('retrying')), logs.join('\n'));
+});
+
+test('a throwing notifier is logged, leaves that state alone, and the other entry still saves', async (t) => {
+  const statePath = await tempStatePath(t);
+  const bestBuyBefore = record(BEST_BUY, offer(BEST_BUY), T0);
+  const centerBefore = record(POKE_CENTER, offer(POKE_CENTER), T0);
+  await writeFile(statePath, JSON.stringify(stateWith(bestBuyBefore, centerBefore)));
+  const logs = [];
+
+  await poll({
+    statePath,
+    watchlist: [BEST_BUY, POKE_CENTER],
+    fetchProduct: async (entry) => record(entry, offer(entry, { price: 169.99 }), T1),
+    notifier: (change) => {
+      if (change.next.url === BEST_BUY_URL) throw new Error('osascript exploded');
+    },
+    logs,
+  });
+
+  const state = await readState(statePath);
+  assert.deepEqual(state.products[BEST_BUY_URL], bestBuyBefore);
+  assert.equal(state.products[POKE_CENTER_URL].offer.price, 169.99);
+  assert.ok(
+    logs.some((line) => line.includes('notification failed') && line.includes('osascript exploded')),
+    logs.join('\n'),
+  );
 });
 
 test('the lead check runs on its own interval, not every product cycle', async (t) => {
@@ -430,6 +475,7 @@ test('a failing product fetch does not stop the lead check', async (t) => {
   const statePath = await tempStatePath(t);
   let clock = 0;
   let leadChecks = 0;
+  const logs = [];
 
   await runPoller({
     watchlist: [BEST_BUY],
@@ -448,10 +494,11 @@ test('a failing product fetch does not stop the lead check', async (t) => {
     sleep: async (ms) => {
       clock += ms;
     },
-    log: () => {},
+    log: (line) => logs.push(line),
   });
 
   assert.equal(leadChecks, 1);
+  assert.ok(logs.every((line) => !line.includes('retrying')), logs.join('\n'));
 });
 
 test('a state file in the old single-product shape is rejected', async (t) => {

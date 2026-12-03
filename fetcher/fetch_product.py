@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch one Best Buy product's name and every offer from its JSON-LD.
+"""Fetch one product page's name and every offer from its JSON-LD.
 
 Usage: fetch_product.py <product-url>
 
@@ -7,6 +7,7 @@ Prints one JSON line to stdout. Exits 0 on success, 1 on any failure.
 """
 
 import json
+import math
 import re
 import sys
 import time
@@ -72,13 +73,15 @@ def normalize_price(value):
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return value
-    if isinstance(value, str):
+        price = value
+    elif isinstance(value, str):
         try:
-            return float(value)
+            price = float(value)
         except ValueError:
             return None
-    return None
+    else:
+        return None
+    return price if math.isfinite(price) else None
 
 
 def normalize_seller(offer):

@@ -14,6 +14,7 @@ test('readConfig returns the documented defaults', () => {
     pythonPath: join(homedir(), '.local/share/uv/tools/cloakbrowser/bin/python'),
     fetcherTimeoutSec: 90,
     leadsUrl: 'https://nitter.tiekoetter.is/PokemonRestocks',
+    leadsFetcherPath: 'fetcher/fetch_leads.py',
     leadsKeywords: ['target', 'walmart'],
     leadsIntervalSec: 600,
     leadsEnabled: true,
@@ -31,6 +32,7 @@ test('readConfig reads every setting from the environment', () => {
     CLOAKBROWSER_PYTHON: '/opt/python',
     POKE_FETCH_TIMEOUT_SEC: '300',
     POKE_LEADS_URL: ' https://example.com/PokemonRestocks ',
+    POKE_LEADS_FETCHER_PATH: '/opt/leads.py',
     POKE_LEADS_KEYWORDS: ' Target, Walmart ',
     POKE_LEADS_INTERVAL_SEC: '120',
     POKE_LEADS_ENABLED: '0',
@@ -45,6 +47,7 @@ test('readConfig reads every setting from the environment', () => {
   assert.equal(config.pythonPath, '/opt/python');
   assert.equal(config.fetcherTimeoutSec, 300);
   assert.equal(config.leadsUrl, 'https://example.com/PokemonRestocks');
+  assert.equal(config.leadsFetcherPath, '/opt/leads.py');
   assert.deepEqual(config.leadsKeywords, ['target', 'walmart']);
   assert.equal(config.leadsIntervalSec, 120);
   assert.equal(config.leadsEnabled, false);

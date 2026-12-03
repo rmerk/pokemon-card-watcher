@@ -197,7 +197,32 @@ test('a fetch failure logs and leaves the state file untouched', async (t) => {
   assert.ok(logs.some((line) => line.includes('the mirror is down')), logs.join('\n'));
 });
 
-test('parseLeadPosts rejects a failed payload and every field that is not a string', () => {
+test('a valid empty seen list does not reseed, so new posts still notify', async (t) => {
+  const statePath = await tempStatePath(t);
+  await writeFile(statePath, JSON.stringify({ seen: [] }));
+  const notified = [];
+
+  await check({
+    statePath,
+    fetchPosts: async () => [post('1', 'Target restock')],
+    notifier: (lead) => notified.push(lead),
+  });
+
+  assert.equal(notified.length, 1);
+  assert.equal(notified[0].post.id, '1');
+});
+
+test('parseLeadPosts rejects a failed payload, a non-string field, and a non-numeric id', () => {
   assert.throws(() => parseLeadPosts({ ok: false, error: 'no timeline' }), /no timeline/);
-  assert.throws(() => parseLeadPosts({ ok: true, posts: [{ id: 1 }] }), /posts\[0\]\.id/);
+  for (const field of ['id', 'at', 'text', 'url']) {
+    const broken = { ...post('1', 'Target restock'), [field]: 1 };
+    assert.throws(
+      () => parseLeadPosts({ ok: true, posts: [broken] }),
+      new RegExp(`posts\\[0\\]\\.${field}`),
+    );
+  }
+  assert.throws(
+    () => parseLeadPosts({ ok: true, posts: [post('not-a-number', 'Target restock')] }),
+    /numeric status id/,
+  );
 });
