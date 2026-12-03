@@ -18,7 +18,7 @@ The mirror is a third-party service. It can be slow, block a request, or go down
 
 ## Requirements
 
-- Node 20.6 or newer.
+- Node 22.9 or newer.
 - CloakBrowser installed with uv. The default interpreter is `~/.local/share/uv/tools/cloakbrowser/bin/python`. Set `CLOAKBROWSER_PYTHON` if yours lives elsewhere.
 - Network access to the Nitter mirror. The default is `https://nitter.tiekoetter.is/PokemonRestocks`.
 - macOS for notifications. On other systems the poller prints the same line and skips the notification.
@@ -63,6 +63,8 @@ When an entry has no first-party offer:
 
 The line shows the entry label, the product name, the previous and current price when both checks had an MSRP offer and the price changed, the availability, and the URL. Otherwise it shows the current price. `unknown` stands for a missing price or availability.
 
+Availability does not affect qualification. A first-party offer at or below the ceiling counts even while it is out of stock, so a restock shows up as an availability change (`OutOfStock` to `InStock`).
+
 A new matching lead prints its own line and shows a notification titled `Pokemon drop lead`:
 
 ```
@@ -98,7 +100,7 @@ The first check of a URL seeds its record without notifying, even when no offer 
 
 ## Configuration
 
-Every setting has a default, so an empty `.env` works. The full list is in [docs/reference.md](docs/reference.md).
+Every setting has a default, so a missing or empty `.env` works. The full list is in [docs/reference.md](docs/reference.md).
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -108,7 +110,7 @@ Every setting has a default, so an empty `.env` works. The full list is in [docs
 | `POKE_STATE_PATH` | `.state/products.json` | Product state file. |
 | `CLOAKBROWSER_PYTHON` | uv tool path | Python interpreter with CloakBrowser. |
 | `POKE_FETCHER_PATH` | `fetcher/fetch_product.py` | Product fetcher script. |
-| `POKE_FETCH_TIMEOUT_SEC` | `90` | Kill a fetch after this many seconds, 10 to 300. |
+| `POKE_FETCH_TIMEOUT_SEC` | `120` | Kill a fetch after this many seconds, 10 to 300. |
 | `POKE_LEADS_URL` | `https://nitter.tiekoetter.is/PokemonRestocks` | Nitter timeline to read. |
 | `POKE_LEADS_FETCHER_PATH` | `fetcher/fetch_leads.py` | Lead fetcher script. |
 | `POKE_LEADS_KEYWORDS` | `target,walmart` | Comma-separated keywords, matched ignoring case. |

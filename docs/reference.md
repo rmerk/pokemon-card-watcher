@@ -61,6 +61,8 @@ The lead fetcher returns posts from the Nitter timeline. Node validates every fi
       "label": "30th UPC Day Or Night (Best Buy)",
       "name": "Pokemon TCG: 30th Celebration Ultra-Premium Collection Day or Night",
       "url": "https://www.bestbuy.com/product/pokemon-trading-card-game-30th-celebration-ultra-premium-collection-day-or-night-1-ultra-premium-collection-per-order-styles-may-vary/JJG2TL8254",
+      "seller": "Best Buy",
+      "maxPrice": 179.99,
       "checkedAt": "2026-12-03T21:09:42.511Z",
       "offer": {
         "sku": "6606082",
@@ -73,6 +75,8 @@ The lead fetcher returns posts from the Nitter timeline. Node validates every fi
       "label": "30th UPC Day (Pokemon Center)",
       "name": "Pokemon TCG: 30th Celebration Ultra-Premium Collection Day",
       "url": "https://www.pokemoncenter.com/product/10-10448-121",
+      "seller": "Pokémon Center",
+      "maxPrice": 179.99,
       "checkedAt": "2026-12-03T21:09:43.024Z",
       "offer": null
     }
@@ -80,7 +84,7 @@ The lead fetcher returns posts from the Nitter timeline. Node validates every fi
 }
 ```
 
-`offer` is the qualifying offer at the last successful check of that URL, or null when none qualified. A state record's `url` must equal its key.
+`offer` is the qualifying offer at the last successful check of that URL, or null when none qualified. A state record's `url` must equal its key. `seller` and `maxPrice` record the entry config used for that check; a record from an older state file without them is still read.
 
 The poller creates the file on the first successful check and rewrites it after every successful entry check. A save writes `<state>.<pid>.<uuid>.tmp` and renames it into place, so a crash leaves either the old file or the new one. A failed fetch leaves that entry's record untouched.
 
@@ -114,7 +118,7 @@ Each URL is compared with its own previous record.
 | present | present, price and availability unchanged | None. |
 | null | null | None. |
 
-A change to the label, name, SKU, seller, URL, or check time does not notify. A marketplace offer never reaches a notification.
+A change to the label, name, SKU, seller, URL, or check time does not notify. A change to the entry's `seller` or `maxPrice` re-seeds the record silently instead of notifying. A marketplace offer never reaches a notification.
 
 ## Lead notification
 
@@ -136,7 +140,7 @@ The line holds the local check time, `lead`, the matched keyword, the first 160 
 | `POKE_STATE_PATH` | `.state/products.json` | Product state file. |
 | `POKE_FETCHER_PATH` | `fetcher/fetch_product.py` | Product fetcher script. |
 | `CLOAKBROWSER_PYTHON` | `~/.local/share/uv/tools/cloakbrowser/bin/python` | Interpreter with CloakBrowser installed. |
-| `POKE_FETCH_TIMEOUT_SEC` | `90` | Kill a fetch after this many seconds. Integer 10 to 300. |
+| `POKE_FETCH_TIMEOUT_SEC` | `120` | Kill a fetch after this many seconds. Integer 10 to 300. |
 | `POKE_LEADS_URL` | `https://nitter.tiekoetter.is/PokemonRestocks` | Nitter timeline to read. |
 | `POKE_LEADS_FETCHER_PATH` | `fetcher/fetch_leads.py` | Lead fetcher script. |
 | `POKE_LEADS_KEYWORDS` | `target,walmart` | Comma-separated keywords. Matched against the post text ignoring case. Must hold at least one keyword. |
@@ -174,7 +178,7 @@ On any failure it prints `{"ok":false,"error":"..."}` and exits 1. Node treats a
 
 A fetch failure for one entry logs the error, leaves that entry's record untouched, and sends no notification. That entry backs off while the other entries continue on the normal cycle. Backoff starts at 30 seconds and doubles to 5 minutes, then resets after a successful check. The entry is retried on the first cycle at or after its backoff deadline. On the last cycle of a run, the failure line omits the retry note.
 
-A lead fetch failure logs the error and leaves the lead state untouched. Product checks continue, and the next lead attempt waits for the lead interval. A lead state save failure logs and does not stop the poller. A failing product entry does not stop the lead check.
+A lead fetch failure logs the error and leaves the lead state untouched. Product checks continue, and the next lead attempt waits for the lead interval. A lead state save failure logs and does not stop the poller. Already-notified ids are also held in memory, so a failed save does not re-notify the same posts on the next interval. A failing product entry does not stop the lead check.
 
 A product state save failure stops the poller with an error naming the file. If a notification throws, the poller logs the error, leaves that entry's record for the next cycle to retry, and keeps checking the other entries.
 
@@ -193,6 +197,7 @@ A product state save failure stops the poller with an error naming the file. If 
 - The Nitter mirror can change its markup or go down. A change to `.timeline-item`, `.tweet-content`, or `.tweet-date a` breaks the lead fetcher until the selectors are updated.
 - The lead state keeps 500 ids. A post that leaves the timeline and returns after its id is dropped can notify again.
 - First-party offers only. Marketplace sellers are ignored per entry.
+- Best Buy's first-party seller string is assumed to be `Best Buy`. It has not been observed live because the watched listing has shown no first-party offer since the watch started. If a restock produces no notification, check the `seller` values in the fetcher output and update the entry.
 - One seller and one price ceiling per entry.
 - Online listing only. No store stock, shipping, or purchase limits.
 - CloakBrowser provides one browser seat. Run one poller at a time.
