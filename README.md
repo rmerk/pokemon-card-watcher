@@ -6,7 +6,7 @@ Poll a watch list of product pages and show a macOS notification when a first-pa
 
 `products.json` at the repo root holds the watch list. Each entry names a product page, the seller that counts as first-party, and an optional price ceiling. Every check reads the Product JSON-LD block on the page and keeps every offer in it. It selects the first offer whose seller matches the entry's seller, ignoring case, and whose price is at or below the entry's ceiling. Only that offer can produce a notification.
 
-Marketplace offers never notify. An entry whose page shows only marketplace offers reports `no MSRP offer` and stays quiet until the retailer restocks its own listing.
+Marketplace offers never notify. An entry with no offer from its named seller at or below its ceiling — a marketplace-only page, or a first-party price above the ceiling — reports `no MSRP offer` and stays quiet until a qualifying offer appears.
 
 Best Buy blocks plain HTTP clients, so checks run a real headless browser through CloakBrowser. The fetcher opens one page, reads the HTML, prints one JSON line, and closes the browser in a finally block.
 
@@ -39,7 +39,7 @@ The mirror is a third-party service. It can be slow, block a request, or go down
    npm run once
    ```
 
-   The first check of each URL writes its state record and sends no notification. Later checks compare against it. State is keyed by URL, so a new entry seeds silently and a removed entry's old record is ignored. The first run also seeds the lead feed. It records the post ids already on the timeline and sends no lead notifications.
+   The first check of each URL writes its state record and sends no notification. Later checks compare against it. State is keyed by URL, so a new entry seeds silently and a removed entry's old record is ignored. The first run also seeds the lead feed. It records the post ids already on the timeline and sends no lead notifications. If every product check fails, `npm run once` exits nonzero.
 
 3. Start the poller.
 
@@ -80,7 +80,7 @@ The lead line shows the check time, the word `lead`, the matched keyword, the fi
 | `label` | string | Name shown in logs and notifications. Must be non-empty. |
 | `url` | string | Product page. Must be an `http` or `https` URL. Must be unique. |
 | `seller` | string | Seller name that counts as first-party. Case-insensitive. Must be non-empty. |
-| `maxPrice` | number or null | Highest MSRP price to accept. Null accepts any price. Must be a positive finite number when set. |
+| `maxPrice` | number or null | Highest MSRP price to accept. Omitted or null accepts any price. Must be a positive finite number when set. |
 
 Duplicate URLs are an error.
 
@@ -110,6 +110,7 @@ Every setting has a default, so an empty `.env` works. The full list is in [docs
 | `POKE_FETCHER_PATH` | `fetcher/fetch_product.py` | Product fetcher script. |
 | `POKE_FETCH_TIMEOUT_SEC` | `90` | Kill a fetch after this many seconds, 10 to 300. |
 | `POKE_LEADS_URL` | `https://nitter.tiekoetter.is/PokemonRestocks` | Nitter timeline to read. |
+| `POKE_LEADS_FETCHER_PATH` | `fetcher/fetch_leads.py` | Lead fetcher script. |
 | `POKE_LEADS_KEYWORDS` | `target,walmart` | Comma-separated keywords, matched ignoring case. |
 | `POKE_LEADS_INTERVAL_SEC` | `600` | Seconds between lead checks, 60 to 3600. |
 | `POKE_LEADS_ENABLED` | on | Set to `0` to skip the lead feed. |

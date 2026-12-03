@@ -9,9 +9,9 @@
 | `label` | string | Name shown in logs and notifications. Must be non-empty after trimming. |
 | `url` | string | Product page. Must parse as an `http` or `https` URL. Must be unique in the file. |
 | `seller` | string | Seller name that counts as first-party. Matched case-insensitively. Must be non-empty after trimming. |
-| `maxPrice` | number or null | Highest price to accept. Null accepts any price. Must be a positive finite number when set. |
+| `maxPrice` | number or null | Highest price to accept. Omitted or null accepts any price. Must be a positive finite number when set. |
 
-Validation errors name the file and the entry index. A missing file, invalid JSON, a non-array, an empty array, a duplicate URL, and any invalid field stop the poller before the first check.
+Validation errors name the file and the entry index. A duplicate URL names the URL instead. A missing file, invalid JSON, a non-array, an empty array, a duplicate URL, and any invalid field stop the poller before the first check.
 
 ## Snapshot
 
@@ -99,7 +99,7 @@ The first check of a URL seeds its record and sends no notification. A record fo
 }
 ```
 
-`seen` holds the most recent post ids, newest first, capped at 500. The feed saves it after every successful fetch. A save writes `<state>.<pid>.<uuid>.tmp` and renames it into place. A fetch failure leaves the file untouched. A missing, invalid, or empty state file seeds the feed silently from the current timeline, so no old post notifies.
+`seen` holds the most recent post ids, newest first, capped at 500. The feed saves it after every successful fetch. A save writes `<state>.<pid>.<uuid>.tmp` and renames it into place. A fetch failure leaves the file untouched. A missing or invalid state file seeds the feed silently from the current timeline, so no old post notifies. A valid state file with an empty `seen` list is not a seed: every matching post in it notifies.
 
 ## Change detection
 
@@ -138,6 +138,7 @@ The line holds the local check time, `lead`, the matched keyword, the first 160 
 | `CLOAKBROWSER_PYTHON` | `~/.local/share/uv/tools/cloakbrowser/bin/python` | Interpreter with CloakBrowser installed. |
 | `POKE_FETCH_TIMEOUT_SEC` | `90` | Kill a fetch after this many seconds. Integer 10 to 300. |
 | `POKE_LEADS_URL` | `https://nitter.tiekoetter.is/PokemonRestocks` | Nitter timeline to read. |
+| `POKE_LEADS_FETCHER_PATH` | `fetcher/fetch_leads.py` | Lead fetcher script. |
 | `POKE_LEADS_KEYWORDS` | `target,walmart` | Comma-separated keywords. Matched against the post text ignoring case. Must hold at least one keyword. |
 | `POKE_LEADS_INTERVAL_SEC` | `600` | Seconds between lead checks. Integer 60 to 3600. |
 | `POKE_LEADS_ENABLED` | `1` | `0` skips the lead feed. |
@@ -151,7 +152,7 @@ The line holds the local check time, `lead`, the matched keyword, the first 160 
 {"ok":true,"name":"Pokemon TCG: 30th Celebration Ultra-Premium Collection Day or Night","offers":[{"sku":"6606082","price":49.99,"availability":"https://schema.org/InStock","seller":"Best Buy"}]}
 ```
 
-Every offer carries `sku`, `price`, `availability`, and `seller`. `seller` comes from `offers[].seller.name` when `seller` is an object, else null. A field that is missing or has the wrong type becomes null.
+Every offer carries `sku`, `price`, `availability`, and `seller`. `seller` comes from `offers[].seller.name` when `seller` is an object, else null. `sku` accepts a string or an integer, which becomes a string. `price` accepts a finite number or a numeric string, which becomes a number; a non-finite value becomes null. Any other missing or wrong-type field becomes null.
 
 On any failure it prints `{"ok":false,"error":"..."}` and exits 1. Node treats a nonzero exit, an unparseable stdout, or a payload that fails validation as a fetch failure.
 
@@ -171,23 +172,23 @@ On any failure it prints `{"ok":false,"error":"..."}` and exits 1. Node treats a
 
 ## Failure behavior
 
-A fetch failure for one entry logs the error, leaves that entry's record untouched, and sends no notification. That entry backs off while the other entries continue on the normal cycle. Backoff starts at 30 seconds and doubles to 5 minutes, then resets after a successful check. The entry is retried on the first cycle at or after its backoff deadline.
+A fetch failure for one entry logs the error, leaves that entry's record untouched, and sends no notification. That entry backs off while the other entries continue on the normal cycle. Backoff starts at 30 seconds and doubles to 5 minutes, then resets after a successful check. The entry is retried on the first cycle at or after its backoff deadline. On the last cycle of a run, the failure line omits the retry note.
 
 A lead fetch failure logs the error and leaves the lead state untouched. Product checks continue, and the next lead attempt waits for the lead interval. A lead state save failure logs and does not stop the poller. A failing product entry does not stop the lead check.
 
-A product state save failure stops the poller with an error naming the file. If the system rejects a notification, the poller logs the error and keeps running.
+A product state save failure stops the poller with an error naming the file. If a notification throws, the poller logs the error, leaves that entry's record for the next cycle to retry, and keeps checking the other entries.
 
 ## Scripts
 
 | Command | What it does |
 |---|---|
 | `npm run poll` | Check every entry every `POKE_INTERVAL_SEC` seconds and the lead feed every `POKE_LEADS_INTERVAL_SEC` seconds. |
-| `npm run once` | Run one cycle of product checks and one lead check. |
+| `npm run once` | Run one cycle of product checks and one lead check. Exits 1 when every product check failed. |
 | `npm test` | Run the tests. No browser is opened. |
 
 ## Limits
 
-- Product pages and lead posts only. The product fetcher reads one Product JSON-LD block per page. The lead feed reads the @PokemonRestocks timeline through a third-party Nitter mirror.
+- Product pages and lead posts only. The product fetcher reads one top-level `Product` JSON-LD block per page; a block nested under `@graph` is not read. The lead feed reads the @PokemonRestocks timeline through a third-party Nitter mirror.
 - Target and Walmart are covered as leads, not product pages. Their product pages have no Product JSON-LD.
 - The Nitter mirror can change its markup or go down. A change to `.timeline-item`, `.tweet-content`, or `.tweet-date a` breaks the lead fetcher until the selectors are updated.
 - The lead state keeps 500 ids. A post that leaves the timeline and returns after its id is dropped can notify again.
