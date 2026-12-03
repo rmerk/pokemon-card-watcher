@@ -73,6 +73,12 @@ A new matching lead prints its own line and shows a notification titled `Pokemon
 
 The lead line shows the check time, the word `lead`, the matched keyword, the first 160 characters of the post text, and the post URL.
 
+## Text messages
+
+Set `POKE_IMESSAGE_TO` to a phone number such as `+15551234567` or an Apple ID email. The poller then texts you when a watched first-party offer transitions into `InStock`. Nothing else texts. Leads never text. A price change while the offer is already `InStock` does not text. A move to `OutOfStock` does not text. The first check of a URL seeds it without a text.
+
+The channel is off until `POKE_IMESSAGE_TO` is set. Sends run through the macOS Messages app with `osascript`, so macOS may ask for Automation permission on the first send. A failed send logs `iMessage send failed: <message>` and is not retried.
+
 ## The watch list
 
 `products.json` holds an array of entries. The poller validates it at startup and exits with an error naming the bad entry.
@@ -107,6 +113,7 @@ Every setting has a default, so a missing or empty `.env` works. The full list i
 | `POKE_WATCHLIST_PATH` | `products.json` | Watch list file. |
 | `POKE_INTERVAL_SEC` | `300` | Seconds between checks, 60 to 3600. |
 | `POKE_MAC_NOTIFY` | on for macOS | Set to `0` to skip notifications. |
+| `POKE_IMESSAGE_TO` | empty (off) | Phone number or Apple ID email. Texts when a first-party offer transitions to `InStock`. |
 | `POKE_STATE_PATH` | `.state/products.json` | Product state file. |
 | `CLOAKBROWSER_PYTHON` | uv tool path | Python interpreter with CloakBrowser. |
 | `POKE_FETCHER_PATH` | `fetcher/fetch_product.py` | Product fetcher script. |

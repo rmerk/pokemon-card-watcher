@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseSnapshot, selectOffer } from '../src/product.mjs';
+import { isInStock, parseSnapshot, selectOffer } from '../src/product.mjs';
 
 const URL =
   'https://www.bestbuy.com/product/pokemon-trading-card-game-30th-celebration-ultra-premium-collection-day-or-night-1-ultra-premium-collection-per-order-styles-may-vary/JJG2TL8254';
@@ -106,6 +106,19 @@ test('parseSnapshot names the offer index in the error', () => {
       ),
     /offers\[1\]\.price/,
   );
+});
+
+test('isInStock accepts InStock under either schema.org scheme, ignoring case', () => {
+  assert.equal(isInStock({ availability: 'https://schema.org/InStock' }), true);
+  assert.equal(isInStock({ availability: 'http://schema.org/InStock' }), true);
+  assert.equal(isInStock({ availability: 'https://schema.org/instock' }), true);
+});
+
+test('isInStock rejects every other availability and every non-object offer', () => {
+  assert.equal(isInStock({ availability: 'https://schema.org/OutOfStock' }), false);
+  assert.equal(isInStock({ availability: null }), false);
+  assert.equal(isInStock(null), false);
+  assert.equal(isInStock('https://schema.org/InStock'), false);
 });
 
 test('selectOffer picks the Best Buy offer and ignores marketplace sellers', () => {
