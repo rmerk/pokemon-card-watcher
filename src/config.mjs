@@ -38,12 +38,12 @@ function readInteger(env, name, fallback, min, max) {
   return value;
 }
 
-function readNumber(env, name, fallback, min) {
+function readNumber(env, name, fallback, min, max) {
   const raw = readString(env, name);
   if (raw === '') return fallback;
   const value = Number(raw);
-  if (!Number.isFinite(value) || value < min) {
-    throw new Error(`${name} must be a number greater than or equal to ${min} (got "${raw}")`);
+  if (!Number.isFinite(value) || value < min || value > max) {
+    throw new Error(`${name} must be a number from ${min} to ${max} (got "${raw}")`);
   }
   return value;
 }
@@ -53,7 +53,7 @@ function readBoolean(env, name, fallback) {
   if (raw === '') return fallback;
   if (['0', 'false', 'no', 'off'].includes(raw)) return false;
   if (['1', 'true', 'yes', 'on'].includes(raw)) return true;
-  throw new Error(`${name} must be 0 or 1 (got "${raw}")`);
+  throw new Error(`${name} must be 0, 1, false, true, no, yes, off, or on (got "${raw}")`);
 }
 
 export function readConfig(env = process.env) {
@@ -66,10 +66,15 @@ export function readConfig(env = process.env) {
     retailer = retailerValue;
   }
 
+  const query = readString(env, 'POKE_QUERY');
+  if (query.length > 120) {
+    throw new Error(`POKE_QUERY must be 120 characters or fewer (got ${query.length})`);
+  }
+
   return {
-    query: readString(env, 'POKE_QUERY'),
+    query,
     retailer,
-    maxMarkupPct: readNumber(env, 'POKE_MAX_MARKUP_PCT', 10, 0),
+    maxMarkupPct: readNumber(env, 'POKE_MAX_MARKUP_PCT', 10, 0, 1000),
     minConfidence: readEnum(env, 'POKE_MIN_CONFIDENCE', CONFIDENCES, 'high'),
     kind: readEnum(env, 'POKE_KIND', KINDS, 'restock'),
     timeoutSec: readInteger(env, 'POKE_TIMEOUT_SEC', 20, 1, 45),

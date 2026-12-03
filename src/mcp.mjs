@@ -37,6 +37,7 @@ export function makeClient({
       });
 
       if (res.status === 429) {
+        await res.text().catch(() => {});
         if (retries >= MAX_RETRIES) {
           const err = new Error(`Alerts API rate limit not cleared after ${MAX_RETRIES} retries`);
           err.status = 429;
@@ -52,9 +53,7 @@ export function makeClient({
         let body = null;
         try {
           body = await res.json();
-        } catch {
-          // The error body is optional; fall back to the status code.
-        }
+        } catch {}
         const err = new Error(body?.error?.message || `HTTP ${res.status}`);
         err.status = res.status;
         throw err;
