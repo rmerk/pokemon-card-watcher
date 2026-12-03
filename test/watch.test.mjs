@@ -188,6 +188,34 @@ test('runWatcher stops on a JSON-RPC error instead of retrying it', async (t) =>
   assert.equal(calls, 1);
 });
 
+test('runWatcher retries a 500 and then succeeds', async (t) => {
+  let calls = 0;
+  const { server, endpoint } = await startServer(({ res, body }) => {
+    calls++;
+    if (calls === 1) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'temporary' } }));
+      return;
+    }
+    answerWithPayload(res, body, { alerts: [], cursor: 3, timedOut: true });
+  });
+  const stateDir = await mkdtemp(join(tmpdir(), 'poke-watch-'));
+  t.after(() => stopServer(server, stateDir));
+
+  const sleeps = [];
+  await runWatcher({
+    client: makeClient({ key: 'bjs_test', endpoint }),
+    notifier: () => {},
+    statePath: join(stateDir, 'watch.json'),
+    config: readConfig({}),
+    iterations: 2,
+    sleep: async (ms) => sleeps.push(ms),
+  });
+
+  assert.equal(calls, 2);
+  assert.deepEqual(sleeps, [5000]);
+});
+
 test('runWatcher explains a 403 as an account or plan problem, not a bad key', async (t) => {
   const { server, endpoint } = await startServer(({ res }) => {
     res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -213,7 +241,9 @@ test('runWatcher explains a 403 as an account or plan problem, not a bad key', a
 });
 
 test('runWatcher retries a failed notification with the old cursor', async (t) => {
+  const cursors = [];
   const { server, endpoint } = await startServer(({ res, body }) => {
+    cursors.push(body?.params?.arguments?.cursor);
     answerWithPayload(res, body, { alerts: [ROW_A, ROW_B], cursor: 2, timedOut: false });
   });
   const stateDir = await mkdtemp(join(tmpdir(), 'poke-watch-'));
@@ -246,6 +276,38 @@ test('runWatcher retries a failed notification with the old cursor', async (t) =
   assert.ok(logs.some((line) => line.startsWith('notification failed: notifier exploded on drop-b')));
   assert.equal(logs.some((line) => line.startsWith('wait_for_drop failed')), false);
   assert.equal(sleeps.length, 1);
+  assert.deepEqual(cursors, [undefined, undefined]);
+});
+
+test('runWatcher awaits an async notifier rejection and retries', async (t) => {
+  const { server, endpoint } = await startServer(({ res, body }) => {
+    answerWithPayload(res, body, { alerts: [ROW_A, ROW_B], cursor: 2, timedOut: false });
+  });
+  const stateDir = await mkdtemp(join(tmpdir(), 'poke-watch-'));
+  t.after(() => stopServer(server, stateDir));
+
+  const statePath = join(stateDir, 'watch.json');
+  const notified = [];
+  let threw = false;
+
+  await runWatcher({
+    client: makeClient({ key: 'bjs_test', endpoint }),
+    notifier: async (alert) => {
+      if (alert.id === 'drop-b' && !threw) {
+        threw = true;
+        throw new Error('async notifier failed');
+      }
+      notified.push(alert.id);
+    },
+    statePath,
+    config: readConfig({}),
+    iterations: 2,
+    log: () => {},
+    sleep: async () => {},
+  });
+
+  assert.deepEqual(notified, ['drop-a', 'drop-b']);
+  assert.equal(JSON.parse(await readFile(statePath, 'utf8')), 2);
 });
 
 test('runWatcher notifies before a state save failure and rejects naming the file', async (t) => {

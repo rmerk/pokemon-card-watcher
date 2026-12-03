@@ -41,8 +41,9 @@ test(
   async () => {
     const dir = await mkdtemp(join(tmpdir(), 'poke-rce-'));
     const proof = join(dir, 'NOTIFY_RCE_PROOF');
+    const logs = [];
     try {
-      const notify = makeNotifier({ macNotify: true, log: () => {} });
+      const notify = makeNotifier({ macNotify: true, log: (line) => logs.push(line) });
       notify({
         ...ALERT,
         title: '-e',
@@ -51,6 +52,10 @@ test(
       });
       await delay(750);
       assert.equal(existsSync(proof), false, 'osascript executed the alert text');
+      assert.deepEqual(
+        logs.filter((line) => line.includes('macOS notification failed')),
+        [],
+      );
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

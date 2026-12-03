@@ -8,7 +8,7 @@
 | `BUJUS_ENDPOINT` | `https://bujusjuj.us/mcp` | MCP endpoint. Change only for testing. |
 | `POKE_QUERY` | empty | Case-insensitive product name substring. Empty means every tracked product. |
 | `POKE_RETAILER` | empty | One of `amazon`, `bestbuy`, `costco`, `gamestop`, `hottopic`, `macys`, `pokemoncenter`, `samsclub`, `target`, `walmart`. Empty means every retailer. |
-| `POKE_MAX_MARKUP_PCT` | `10` | Skip rows priced more than this percent over MSRP. Rows with no price or no MSRP are kept. |
+| `POKE_MAX_MARKUP_PCT` | `10` | Skip rows priced more than this percent over MSRP. Integer from -100 to 1000. Rows with no price or no MSRP are kept. |
 | `POKE_MIN_CONFIDENCE` | `high` | `high` shows only first-party sightings. `low` also shows unverified community reports. |
 | `POKE_KIND` | `restock` | `restock`, `invite`, `drawing`, `queue`, or `any`. |
 | `POKE_TIMEOUT_SEC` | `20` | Long-poll timeout per request, 1 to 45 seconds. |

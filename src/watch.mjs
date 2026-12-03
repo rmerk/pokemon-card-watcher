@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -32,7 +33,7 @@ export async function loadCursor(path) {
 
 export async function saveCursor(path, cursor) {
   await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
+  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(tmp, JSON.stringify(cursor));
   await rename(tmp, path);
 }
@@ -94,7 +95,7 @@ export async function runWatcher({
     try {
       for (const alert of alerts) {
         if (seen.has(alert.id) || batch.has(alert.id)) continue;
-        notifier(alert);
+        await notifier(alert);
         batch.add(alert.id);
         seen.add(alert.id);
       }
