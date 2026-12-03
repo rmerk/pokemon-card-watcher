@@ -42,6 +42,13 @@ export function parseSnapshot(payload, { url, now }) {
   };
 }
 
+export function isInStock(offer) {
+  if (offer === null || typeof offer !== 'object') return false;
+  if (typeof offer.availability !== 'string') return false;
+  const segment = offer.availability.split('/').at(-1);
+  return segment.toLowerCase() === 'instock';
+}
+
 export function selectOffer(offers, { seller, maxPrice = null }) {
   const wanted = seller.toLowerCase();
   const hasMaxPrice = maxPrice !== null && maxPrice !== undefined;

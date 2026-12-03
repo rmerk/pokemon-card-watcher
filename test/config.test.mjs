@@ -9,6 +9,7 @@ test('readConfig returns the documented defaults', () => {
     watchlistPath: 'products.json',
     intervalSec: 300,
     macNotify: process.platform === 'darwin',
+    imessageTo: '',
     statePath: '.state/products.json',
     fetcherPath: 'fetcher/fetch_product.py',
     pythonPath: join(homedir(), '.local/share/uv/tools/cloakbrowser/bin/python'),
@@ -27,6 +28,7 @@ test('readConfig reads every setting from the environment', () => {
     POKE_WATCHLIST_PATH: ' /tmp/products.json ',
     POKE_INTERVAL_SEC: '60',
     POKE_MAC_NOTIFY: '0',
+    POKE_IMESSAGE_TO: ' +15551234567 ',
     POKE_STATE_PATH: '/tmp/state.json',
     POKE_FETCHER_PATH: '/opt/fetch.py',
     CLOAKBROWSER_PYTHON: '/opt/python',
@@ -42,6 +44,7 @@ test('readConfig reads every setting from the environment', () => {
   assert.equal(config.watchlistPath, '/tmp/products.json');
   assert.equal(config.intervalSec, 60);
   assert.equal(config.macNotify, false);
+  assert.equal(config.imessageTo, '+15551234567');
   assert.equal(config.statePath, '/tmp/state.json');
   assert.equal(config.fetcherPath, '/opt/fetch.py');
   assert.equal(config.pythonPath, '/opt/python');

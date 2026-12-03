@@ -2,6 +2,7 @@ import { access, readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { readConfig } from './config.mjs';
 import { makeProductFetcher, runFetcher } from './fetcher.mjs';
+import { makeLiveTexter } from './imessage.mjs';
 import { parseLeadPosts, runLeadFeed } from './leads.mjs';
 import { makeLeadNotifier, makeNotifier } from './notify.mjs';
 import { parseOffer } from './product.mjs';
@@ -232,10 +233,16 @@ export async function main() {
     console.log('Lead feed disabled.');
   }
 
+  const notifyChange = makeNotifier({ macNotify: config.macNotify });
+  const textLive = makeLiveTexter({ to: config.imessageTo });
+
   const summary = await runPoller({
     watchlist,
     fetchProduct,
-    notifier: makeNotifier({ macNotify: config.macNotify }),
+    notifier: async (change) => {
+      await notifyChange(change);
+      textLive(change);
+    },
     statePath: config.statePath,
     intervalMs: config.intervalSec * 1000,
     leadCheck,

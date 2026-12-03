@@ -44,6 +44,7 @@ export function readConfig(env = process.env) {
     watchlistPath: readString(env, 'POKE_WATCHLIST_PATH') || 'products.json',
     intervalSec: readInteger(env, 'POKE_INTERVAL_SEC', 300, 60, 3600),
     macNotify: readBoolean(env, 'POKE_MAC_NOTIFY', process.platform === 'darwin'),
+    imessageTo: readString(env, 'POKE_IMESSAGE_TO'),
     statePath: readString(env, 'POKE_STATE_PATH') || '.state/products.json',
     fetcherPath: readString(env, 'POKE_FETCHER_PATH') || 'fetcher/fetch_product.py',
     pythonPath: readString(env, 'CLOAKBROWSER_PYTHON') || DEFAULT_PYTHON,

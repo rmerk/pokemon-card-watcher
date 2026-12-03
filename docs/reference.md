@@ -120,6 +120,8 @@ Each URL is compared with its own previous record.
 
 A change to the label, name, SKU, seller, URL, or check time does not notify. A change to the entry's `seller` or `maxPrice` re-seeds the record silently instead of notifying. A marketplace offer never reaches a notification.
 
+The iMessage channel texts only when the next offer is `InStock` and the previous offer is not. In the table above, the null to present and `OutOfStock` to `InStock` rows text. The present to null, `InStock` to `OutOfStock`, and price-change-while-`InStock` rows do not. A seed never texts. A lead never texts.
+
 ## Lead notification
 
 Each new matching post prints one line and, on macOS, shows a notification titled `Pokemon drop lead`.
@@ -130,6 +132,16 @@ Each new matching post prints one line and, on macOS, shows a notification title
 
 The line holds the local check time, `lead`, the matched keyword, the first 160 characters of the post text, and the post URL. A post that matches more than one keyword uses the first keyword in `POKE_LEADS_KEYWORDS` order. The first run seeds without notifying and logs the matching count and the newest matching post.
 
+## Text notification
+
+`POKE_IMESSAGE_TO` enables texts through the macOS Messages app. A text fires only when a check moves a first-party offer into `InStock` and the previous check's offer was not `InStock`.
+
+```
+LIVE 30th UPC Day Or Night (Best Buy)  $49.99  https://www.bestbuy.com/product/...
+```
+
+The text holds `LIVE`, the entry label, the price, and the URL. A null price reads `price unknown`. macOS may ask for Automation permission to control Messages on the first send. A failed send logs `iMessage send failed: <message>` and is not retried. The channel is off until `POKE_IMESSAGE_TO` is set.
+
 ## Environment variables
 
 | Variable | Default | Meaning |
@@ -137,6 +149,7 @@ The line holds the local check time, `lead`, the matched keyword, the first 160 
 | `POKE_WATCHLIST_PATH` | `products.json` | Watch list file. |
 | `POKE_INTERVAL_SEC` | `300` | Seconds between product checks. Integer 60 to 3600. |
 | `POKE_MAC_NOTIFY` | `1` on macOS, `0` elsewhere | `0` skips the notification and still prints the line. |
+| `POKE_IMESSAGE_TO` | empty | Phone number such as `+15551234567` or an Apple ID email. Empty disables text messages. |
 | `POKE_STATE_PATH` | `.state/products.json` | Product state file. |
 | `POKE_FETCHER_PATH` | `fetcher/fetch_product.py` | Product fetcher script. |
 | `CLOAKBROWSER_PYTHON` | `~/.local/share/uv/tools/cloakbrowser/bin/python` | Interpreter with CloakBrowser installed. |
