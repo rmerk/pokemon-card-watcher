@@ -36,6 +36,13 @@ test('readConfig enforces the API limits for markup and query length', () => {
   assert.throws(() => readConfig({ POKE_QUERY: 'x'.repeat(121) }), /POKE_QUERY/);
 });
 
+test('readConfig accepts only integer markup percentages in the API range', () => {
+  assert.throws(() => readConfig({ POKE_MAX_MARKUP_PCT: '10.5' }), /POKE_MAX_MARKUP_PCT/);
+  assert.throws(() => readConfig({ POKE_MAX_MARKUP_PCT: '1001' }), /POKE_MAX_MARKUP_PCT/);
+  assert.equal(readConfig({ POKE_MAX_MARKUP_PCT: '-5' }).maxMarkupPct, -5);
+  assert.equal(readConfig({ POKE_MAX_MARKUP_PCT: '0' }).maxMarkupPct, 0);
+});
+
 test('readConfig reads filters and limits', () => {
   const config = readConfig({
     POKE_QUERY: ' Prismatic Evolutions ',
