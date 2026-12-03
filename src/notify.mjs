@@ -17,7 +17,7 @@ export function formatAlert(alert) {
   const msrp = alert.msrp == null ? '' : ` (MSRP $${alert.msrp})`;
   const url = alert.productUrl ?? '(no link)';
   const confidence = alert.confidence === 'high' ? '[high]' : '[unverified]';
-  const ended = alert.endedAt ? '  [sold out]' : '';
+  const ended = alert.endedAt ? (alert.kind === 'restock' ? '  [sold out]' : '  [ended]') : '';
   return `${localDateTime(alert.detectedAt)}  ${alert.retailer.padEnd(14)} ${alert.title}  ${price}${msrp}  ${formatMarkup(alert.markupPct)}  ${url}  ${confidence}${ended}`;
 }
 
@@ -31,6 +31,7 @@ export function makeNotifier({ macNotify = true, log = console.log } = {}) {
     const price = alert.price == null ? 'price unknown' : `$${alert.price}`;
     const body = `${alert.retailer || 'Retailer'}: ${price}`;
     // Alert titles are untrusted, so they travel as argv and never touch a shell.
+    // The -- stops osascript from reading the text as options.
     execFile(
       'osascript',
       [
@@ -40,10 +41,13 @@ export function makeNotifier({ macNotify = true, log = console.log } = {}) {
         'display notification (item 2 of argv) with title (item 1 of argv)',
         '-e',
         'end run',
+        '--',
         alert.title,
         body,
       ],
-      () => {},
+      (err) => {
+        if (err) log('macOS notification failed: ' + err.message);
+      },
     );
   };
 }

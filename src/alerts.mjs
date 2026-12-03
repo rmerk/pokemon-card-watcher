@@ -1,3 +1,16 @@
+export const RETAILERS = [
+  'amazon',
+  'bestbuy',
+  'costco',
+  'gamestop',
+  'hottopic',
+  'macys',
+  'pokemoncenter',
+  'samsclub',
+  'target',
+  'walmart',
+];
+const RETAILER_SET = new Set(RETAILERS);
 const KINDS = new Set(['restock', 'invite', 'drawing', 'queue']);
 const MAX_TITLE_LENGTH = 300;
 
@@ -28,10 +41,12 @@ export function parseAlert(raw) {
 
   if (typeof raw.detectedAt !== 'string' || Number.isNaN(Date.parse(raw.detectedAt))) return null;
 
+  const retailer = nonEmptyString(raw.retailer);
+
   return {
     id,
     detectedAt: raw.detectedAt,
-    retailer: nonEmptyString(raw.retailer) ?? '',
+    retailer: retailer !== null && RETAILER_SET.has(retailer) ? retailer : '',
     kind: KINDS.has(raw.kind) ? raw.kind : 'restock',
     title: sanitizeTitle(raw.title),
     productUrl: nonEmptyString(raw.productUrl),
@@ -41,6 +56,15 @@ export function parseAlert(raw) {
     msrp: finiteNumber(raw.msrp),
     markupPct: finiteNumber(raw.markupPct),
   };
+}
+
+export function matchesQuery(alert, query) {
+  const needle = String(query ?? '').trim().toLowerCase();
+  return needle === '' || alert.title.toLowerCase().includes(needle);
+}
+
+export function withinMarkup(alert, maxMarkupPct) {
+  return alert.markupPct == null || alert.markupPct <= maxMarkupPct;
 }
 
 export function parseWaitResponse(payload) {

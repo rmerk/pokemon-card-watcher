@@ -3,9 +3,11 @@ import test from 'node:test';
 import {
   buildWaitArgs,
   createSeenSet,
+  matchesQuery,
   parseAlert,
   parseWaitResponse,
   sanitizeTitle,
+  withinMarkup,
 } from '../src/alerts.mjs';
 
 const VALID = {
@@ -24,6 +26,29 @@ const VALID = {
 
 test('parseAlert keeps a valid row', () => {
   assert.deepEqual(parseAlert(VALID), VALID);
+});
+
+test('parseAlert blanks an unknown or missing retailer without dropping the row', () => {
+  assert.equal(parseAlert({ ...VALID, retailer: 'walmart-ca' }).retailer, '');
+  assert.equal(parseAlert({ ...VALID, retailer: undefined }).retailer, '');
+  assert.equal(parseAlert({ ...VALID, retailer: 'target' }).retailer, 'target');
+});
+
+test('matchesQuery treats an empty query as a match and otherwise searches the title', () => {
+  const alert = parseAlert(VALID);
+  assert.equal(matchesQuery(alert, ''), true);
+  assert.equal(matchesQuery(alert, '   '), true);
+  assert.equal(matchesQuery(alert, 'pitch black'), true);
+  assert.equal(matchesQuery(alert, '  BLACK  '), true);
+  assert.equal(matchesQuery(alert, 'prismatic'), false);
+});
+
+test('withinMarkup keeps unknown and at-or-below-markup rows', () => {
+  assert.equal(withinMarkup({ markupPct: null }, 10), true);
+  assert.equal(withinMarkup({ markupPct: 10 }, 10), true);
+  assert.equal(withinMarkup({ markupPct: 9.5 }, 10), true);
+  assert.equal(withinMarkup({ markupPct: -5 }, 10), true);
+  assert.equal(withinMarkup({ markupPct: 10.1 }, 10), false);
 });
 
 test('parseAlert skips rows without a usable id', () => {
