@@ -56,6 +56,7 @@ export function makeClient({
         } catch {}
         const err = new Error(body?.error?.message || `HTTP ${res.status}`);
         err.status = res.status;
+        err.permanent = res.status >= 400 && res.status < 500 && res.status !== 429;
         throw err;
       }
 
@@ -69,12 +70,16 @@ export function makeClient({
       if (body?.error) {
         const err = new Error(body.error.message || 'Alerts API returned a JSON-RPC error');
         err.status = res.status;
+        err.permanent = true;
         throw err;
       }
 
       const text = body?.result?.content?.[0]?.text;
       if (body?.result?.isError) {
-        throw new Error(typeof text === 'string' && text ? text : `Tool ${name} returned an error`);
+        const err = new Error(typeof text === 'string' && text ? text : `Tool ${name} returned an error`);
+        err.status = res.status;
+        err.permanent = true;
+        throw err;
       }
       if (typeof text !== 'string' || text === '') {
         throw new Error(`Tool ${name} returned no text content`);

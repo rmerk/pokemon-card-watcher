@@ -4,7 +4,7 @@ Watch Pokemon TCG restocks at online retailers and get a macOS notification when
 
 ## What this can and cannot do
 
-The bujusjujus Alerts API tracks online listings at Amazon, Best Buy, Costco, GameStop, Hot Topic, Macy's, Pokemon Center, Sam's Club, Target, and Walmart. Every alert is an online product listing that ships to 55376.
+The bujusjujus Alerts API tracks online listings at Amazon, Best Buy, Costco, GameStop, Hot Topic, Macy's, Pokemon Center, Sam's Club, Target, and Walmart. It covers online listings and retailer events, but it does not check shipping. Confirm shipping on the retailer's product page before you order.
 
 The API has no store-level data. It cannot tell you what is on the shelf at a Target in Otsego or a card shop in Albertville. It has no ZIP, radius, or store filter, so this watcher has none either. In-store stock needs a different data source.
 
@@ -46,7 +46,7 @@ POKE_KIND=restock                 # buyable stock only
 2026-12-03 14:02:11  target          Prismatic Evolutions Elite Trainer Box  $49.99 (MSRP $49.99)  +0%  https://www.target.com/...  [high]
 ```
 
-`[unverified]` marks a community report the API has not confirmed. `[sold out]` means the listing ended before you saw it.
+`[unverified]` marks a community report the API has not confirmed. `[sold out]` means a restock listing ended before you saw it. `[ended]` means an invite, drawing, or queue event is over.
 
 ## Data terms
 

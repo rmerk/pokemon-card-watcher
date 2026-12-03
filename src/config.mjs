@@ -1,15 +1,5 @@
-const RETAILERS = [
-  'amazon',
-  'bestbuy',
-  'costco',
-  'gamestop',
-  'hottopic',
-  'macys',
-  'pokemoncenter',
-  'samsclub',
-  'target',
-  'walmart',
-];
+import { RETAILERS } from './alerts.mjs';
+
 const RETAILER_SET = new Set(RETAILERS);
 const CONFIDENCES = new Set(['high', 'low']);
 const KINDS = new Set(['restock', 'invite', 'drawing', 'queue', 'any']);
@@ -34,16 +24,6 @@ function readInteger(env, name, fallback, min, max) {
   const value = Number(raw);
   if (!Number.isInteger(value) || value < min || value > max) {
     throw new Error(`${name} must be an integer from ${min} to ${max} (got "${raw}")`);
-  }
-  return value;
-}
-
-function readNumber(env, name, fallback, min, max) {
-  const raw = readString(env, name);
-  if (raw === '') return fallback;
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value < min || value > max) {
-    throw new Error(`${name} must be a number from ${min} to ${max} (got "${raw}")`);
   }
   return value;
 }
@@ -74,7 +54,7 @@ export function readConfig(env = process.env) {
   return {
     query,
     retailer,
-    maxMarkupPct: readNumber(env, 'POKE_MAX_MARKUP_PCT', 10, 0, 1000),
+    maxMarkupPct: readInteger(env, 'POKE_MAX_MARKUP_PCT', 10, -100, 1000),
     minConfidence: readEnum(env, 'POKE_MIN_CONFIDENCE', CONFIDENCES, 'high'),
     kind: readEnum(env, 'POKE_KIND', KINDS, 'restock'),
     timeoutSec: readInteger(env, 'POKE_TIMEOUT_SEC', 20, 1, 45),
