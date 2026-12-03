@@ -31,7 +31,6 @@ export function makeNotifier({ macNotify = true, log = console.log } = {}) {
     const price = alert.price == null ? 'price unknown' : `$${alert.price}`;
     const body = `${alert.retailer || 'Retailer'}: ${price}`;
     // Alert titles are untrusted, so they travel as argv and never touch a shell.
-    // A failed osascript (no GUI session, notifications off) must not stop the watcher.
     execFile(
       'osascript',
       [

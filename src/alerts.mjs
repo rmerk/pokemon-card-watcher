@@ -31,7 +31,7 @@ export function parseAlert(raw) {
   return {
     id,
     detectedAt: raw.detectedAt,
-    retailer: typeof raw.retailer === 'string' ? raw.retailer : '',
+    retailer: nonEmptyString(raw.retailer) ?? '',
     kind: KINDS.has(raw.kind) ? raw.kind : 'restock',
     title: sanitizeTitle(raw.title),
     productUrl: nonEmptyString(raw.productUrl),

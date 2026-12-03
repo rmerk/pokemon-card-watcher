@@ -31,6 +31,11 @@ test('readConfig disables macOS notifications with POKE_MAC_NOTIFY=0', () => {
   assert.equal(readConfig({ POKE_MAC_NOTIFY: '0' }).macNotify, false);
 });
 
+test('readConfig enforces the API limits for markup and query length', () => {
+  assert.throws(() => readConfig({ POKE_MAX_MARKUP_PCT: '1001' }), /POKE_MAX_MARKUP_PCT/);
+  assert.throws(() => readConfig({ POKE_QUERY: 'x'.repeat(121) }), /POKE_QUERY/);
+});
+
 test('readConfig reads filters and limits', () => {
   const config = readConfig({
     POKE_QUERY: ' Prismatic Evolutions ',

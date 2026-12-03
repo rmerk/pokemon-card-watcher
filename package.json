@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.6"
   },
   "scripts": {
-    "watch": "node src/watch.mjs",
-    "check": "node src/check.mjs",
-    "test": "node --test test/"
+    "watch": "node --env-file=.env src/watch.mjs",
+    "check": "node --env-file=.env src/check.mjs",
+    "test": "node --test"
   }
 }

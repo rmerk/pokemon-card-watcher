@@ -17,9 +17,7 @@ function startServer(handler) {
         let body = null;
         try {
           body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        } catch {
-          // The handler answers even when the body is not JSON.
-        }
+        } catch {}
         handler({ res, body });
       });
     });
