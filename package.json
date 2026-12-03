@@ -7,8 +7,6 @@
     "node": ">=20.6"
   },
   "scripts": {
-    "watch": "node --env-file=.env src/watch.mjs",
-    "check": "node --env-file=.env src/check.mjs",
     "test": "node --test"
   }
 }

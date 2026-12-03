@@ -1,21 +1,11 @@
-import { RETAILERS } from './alerts.mjs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
-const RETAILER_SET = new Set(RETAILERS);
-const CONFIDENCES = new Set(['high', 'low']);
-const KINDS = new Set(['restock', 'invite', 'drawing', 'queue', 'any']);
+const DEFAULT_PYTHON = join(homedir(), '.local/share/uv/tools/cloakbrowser/bin/python');
 
 function readString(env, name) {
   const raw = env[name];
   return raw === undefined ? '' : String(raw).trim();
-}
-
-function readEnum(env, name, allowed, fallback) {
-  const value = readString(env, name).toLowerCase();
-  if (value === '') return fallback;
-  if (!allowed.has(value)) {
-    throw new Error(`${name} must be one of ${[...allowed].join(', ')} (got "${value}")`);
-  }
-  return value;
 }
 
 function readInteger(env, name, fallback, min, max) {
@@ -36,31 +26,32 @@ function readBoolean(env, name, fallback) {
   throw new Error(`${name} must be 0, 1, false, true, no, yes, off, or on (got "${raw}")`);
 }
 
+function readKeywords(env, name, fallback) {
+  const raw = readString(env, name);
+  const source = raw === '' ? fallback : raw;
+  const keywords = source
+    .split(',')
+    .map((keyword) => keyword.trim().toLowerCase())
+    .filter((keyword) => keyword !== '');
+  if (keywords.length === 0) {
+    throw new Error(`${name} must list at least one keyword`);
+  }
+  return keywords;
+}
+
 export function readConfig(env = process.env) {
-  const retailerValue = readString(env, 'POKE_RETAILER').toLowerCase();
-  let retailer = null;
-  if (retailerValue !== '') {
-    if (!RETAILER_SET.has(retailerValue)) {
-      throw new Error(`POKE_RETAILER must be one of ${RETAILERS.join(', ')} (got "${retailerValue}")`);
-    }
-    retailer = retailerValue;
-  }
-
-  const query = readString(env, 'POKE_QUERY');
-  if (query.length > 120) {
-    throw new Error(`POKE_QUERY must be 120 characters or fewer (got ${query.length})`);
-  }
-
   return {
-    query,
-    retailer,
-    maxMarkupPct: readInteger(env, 'POKE_MAX_MARKUP_PCT', 10, -100, 1000),
-    minConfidence: readEnum(env, 'POKE_MIN_CONFIDENCE', CONFIDENCES, 'high'),
-    kind: readEnum(env, 'POKE_KIND', KINDS, 'restock'),
-    timeoutSec: readInteger(env, 'POKE_TIMEOUT_SEC', 20, 1, 45),
+    watchlistPath: readString(env, 'POKE_WATCHLIST_PATH') || 'products.json',
+    intervalSec: readInteger(env, 'POKE_INTERVAL_SEC', 300, 60, 3600),
     macNotify: readBoolean(env, 'POKE_MAC_NOTIFY', process.platform === 'darwin'),
-    statePath: readString(env, 'POKE_STATE_PATH') || '.state/watch.json',
-    sinceHours: readInteger(env, 'POKE_SINCE_HOURS', 24, 1, 2160),
-    limit: readInteger(env, 'POKE_LIMIT', 25, 1, 200),
+    statePath: readString(env, 'POKE_STATE_PATH') || '.state/products.json',
+    fetcherPath: readString(env, 'POKE_FETCHER_PATH') || 'fetcher/fetch_product.py',
+    pythonPath: readString(env, 'CLOAKBROWSER_PYTHON') || DEFAULT_PYTHON,
+    fetcherTimeoutSec: readInteger(env, 'POKE_FETCH_TIMEOUT_SEC', 90, 10, 300),
+    leadsUrl: readString(env, 'POKE_LEADS_URL') || 'https://nitter.tiekoetter.is/PokemonRestocks',
+    leadsKeywords: readKeywords(env, 'POKE_LEADS_KEYWORDS', 'target,walmart'),
+    leadsIntervalSec: readInteger(env, 'POKE_LEADS_INTERVAL_SEC', 600, 60, 3600),
+    leadsEnabled: readBoolean(env, 'POKE_LEADS_ENABLED', true),
+    leadsStatePath: readString(env, 'POKE_LEADS_STATE_PATH') || '.state/leads.json',
   };
 }
