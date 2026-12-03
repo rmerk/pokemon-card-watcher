@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20.6"
+    "node": ">=22.9"
   },
   "scripts": {
-    "poll": "node --env-file=.env src/poll.mjs",
-    "once": "node --env-file=.env src/poll.mjs --once",
+    "poll": "node --env-file-if-exists=.env src/poll.mjs",
+    "once": "node --env-file-if-exists=.env src/poll.mjs --once",
     "test": "node --test"
   }
 }

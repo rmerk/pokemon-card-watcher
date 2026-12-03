@@ -89,6 +89,8 @@ test('makeProductFetcher selects the entry seller under its ceiling and builds t
       label: 'Product',
       name: 'Product',
       url: 'https://example.com/product',
+      seller: 'Best Buy',
+      maxPrice: 179.99,
       checkedAt: '2026-12-03T10:00:00.000Z',
       offer: payload.offers[2],
     },

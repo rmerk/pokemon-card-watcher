@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -210,6 +210,36 @@ test('a valid empty seen list does not reseed, so new posts still notify', async
 
   assert.equal(notified.length, 1);
   assert.equal(notified[0].post.id, '1');
+});
+
+test('a failed lead-state save does not re-notify the same posts', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'poke-leads-'));
+  const statePath = join(dir, 'leads.json');
+  await writeFile(statePath, JSON.stringify({ seen: ['1'] }));
+  t.after(async () => {
+    await chmod(dir, 0o700);
+    await rm(dir, { recursive: true, force: true });
+  });
+  const notified = [];
+  const notifiedIds = new Set();
+  const posts = [post('2', 'Target restock')];
+  const run = () =>
+    runLeadFeed({
+      fetchPosts: async () => posts,
+      notifier: (lead) => notified.push(lead),
+      statePath,
+      keywords: KEYWORDS,
+      notified: notifiedIds,
+      log: () => {},
+    });
+
+  await chmod(dir, 0o500);
+  await assert.rejects(run(), /EACCES/);
+  await chmod(dir, 0o700);
+  await run();
+
+  assert.equal(notified.length, 1);
+  assert.equal(notified[0].post.id, '2');
 });
 
 test('parseLeadPosts rejects a failed payload, a non-string field, and a non-numeric id', () => {

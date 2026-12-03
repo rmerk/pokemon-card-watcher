@@ -42,6 +42,8 @@ export function makeProductFetcher({ runFetcher, pythonPath, fetcherPath, timeou
       label: entry.label,
       name: snapshot.name,
       url: snapshot.url,
+      seller: entry.seller,
+      maxPrice: entry.maxPrice,
       checkedAt: snapshot.checkedAt,
       offer,
     };

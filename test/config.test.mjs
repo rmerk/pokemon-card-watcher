@@ -12,7 +12,7 @@ test('readConfig returns the documented defaults', () => {
     statePath: '.state/products.json',
     fetcherPath: 'fetcher/fetch_product.py',
     pythonPath: join(homedir(), '.local/share/uv/tools/cloakbrowser/bin/python'),
-    fetcherTimeoutSec: 90,
+    fetcherTimeoutSec: 120,
     leadsUrl: 'https://nitter.tiekoetter.is/PokemonRestocks',
     leadsFetcherPath: 'fetcher/fetch_leads.py',
     leadsKeywords: ['target', 'walmart'],

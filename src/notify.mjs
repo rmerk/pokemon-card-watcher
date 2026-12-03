@@ -45,7 +45,7 @@ export function formatLead({ checkedAt, keyword, post }) {
     'lead',
     oneLine(keyword),
     preview(post.text),
-    post.url,
+    oneLine(post.url),
   ].join('  ');
 }
 

@@ -22,6 +22,14 @@ function isProductState(value) {
   ) {
     return false;
   }
+  if (value.seller !== undefined && typeof value.seller !== 'string') return false;
+  if (
+    value.maxPrice !== undefined &&
+    value.maxPrice !== null &&
+    !(typeof value.maxPrice === 'number' && Number.isFinite(value.maxPrice))
+  ) {
+    return false;
+  }
   if (value.offer === null) return true;
   try {
     parseOffer(value.offer, 0);
@@ -92,6 +100,7 @@ export async function runPoller({
   let failed = 0;
 
   for (let i = 0; i < iterations; i++) {
+    const cycleStart = now();
     const isLast = i + 1 >= iterations;
 
     for (const entry of watchlist) {
@@ -117,8 +126,15 @@ export async function runPoller({
       retryAt.delete(entry.url);
 
       const previous = state.products[entry.url];
+      const entryChanged =
+        previous !== undefined &&
+        ((previous.seller !== undefined && previous.seller !== entry.seller) ||
+          (previous.maxPrice !== undefined && previous.maxPrice !== entry.maxPrice));
+
       if (previous === undefined) {
         log(`No state for ${entry.label}. Seeding it from this check without a notification.`);
+      } else if (entryChanged) {
+        log(`Watch entry for ${entry.label} changed. Re-seeding it without a notification.`);
       } else if (offerChanged(previous.offer, next.offer)) {
         try {
           await notifier({ previous, next });
@@ -144,7 +160,10 @@ export async function runPoller({
       }
     }
 
-    if (!isLast) await sleep(intervalMs);
+    if (!isLast) {
+      const elapsed = now() - cycleStart;
+      await sleep(Math.max(0, intervalMs - elapsed));
+    }
   }
 
   return { attempted, failed };
@@ -185,6 +204,7 @@ export async function main() {
     );
 
   const notifyLead = makeLeadNotifier({ macNotify: config.macNotify });
+  const leadNotified = new Set();
   const leadCheck = config.leadsEnabled
     ? () =>
         runLeadFeed({
@@ -192,6 +212,7 @@ export async function main() {
           notifier: notifyLead,
           statePath: config.leadsStatePath,
           keywords: config.leadsKeywords,
+          notified: leadNotified,
         })
     : null;
 

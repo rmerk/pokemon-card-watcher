@@ -42,6 +42,8 @@ function record(entry, selectedOffer, checkedAt = T0) {
     name: `${entry.label} product`,
     url: entry.url,
     checkedAt,
+    seller: entry.seller,
+    maxPrice: entry.maxPrice,
     offer: selectedOffer,
   };
 }
@@ -407,6 +409,49 @@ test('a throwing notifier is logged, leaves that state alone, and the other entr
     logs.some((line) => line.includes('notification failed') && line.includes('osascript exploded')),
     logs.join('\n'),
   );
+});
+
+test('a changed price ceiling re-seeds silently instead of notifying', async (t) => {
+  const statePath = await tempStatePath(t);
+  await writeFile(statePath, JSON.stringify(stateWith(record(BEST_BUY, offer(BEST_BUY), T0))));
+  const changed = { ...BEST_BUY, maxPrice: 150 };
+  const notified = [];
+  const logs = [];
+
+  await poll({
+    statePath,
+    watchlist: [changed],
+    fetchProduct: async () => record(changed, null, T1),
+    notifier: (change) => notified.push(change),
+    logs,
+  });
+
+  const state = await readState(statePath);
+  assert.deepEqual(notified, []);
+  assert.equal(state.products[BEST_BUY_URL].maxPrice, 150);
+  assert.ok(logs.some((line) => line.includes('changed')), logs.join('\n'));
+});
+
+test('a state record from before seller and maxPrice were stored still compares offers', async (t) => {
+  const statePath = await tempStatePath(t);
+  const previous = {
+    label: BEST_BUY.label,
+    name: 'Best Buy product',
+    url: BEST_BUY_URL,
+    checkedAt: T0,
+    offer: offer(BEST_BUY),
+  };
+  await writeFile(statePath, JSON.stringify(stateWith(previous)));
+  const notified = [];
+
+  await poll({
+    statePath,
+    fetchProduct: async () => record(BEST_BUY, offer(BEST_BUY, { price: 169.99 }), T1),
+    notifier: (change) => notified.push(change),
+  });
+
+  assert.equal(notified.length, 1);
+  assert.equal(notified[0].next.offer.price, 169.99);
 });
 
 test('the lead check runs on its own interval, not every product cycle', async (t) => {

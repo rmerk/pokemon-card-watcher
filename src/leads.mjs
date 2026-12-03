@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { writeJsonAtomic } from './state-file.mjs';
-import { preview } from './text.mjs';
+import { oneLine, preview } from './text.mjs';
 
 const MAX_SEEN = 500;
 
@@ -107,6 +107,7 @@ export async function runLeadFeed({
   notifier,
   statePath,
   keywords,
+  notified = new Set(),
   log = console.log,
   now = () => new Date(),
 }) {
@@ -120,7 +121,7 @@ export async function runLeadFeed({
     return;
   }
 
-  const matching = selectNewPosts(posts, seen, keywords);
+  const matching = selectNewPosts(posts, [...seen, ...notified], keywords);
 
   if (seeded) {
     const newest = matching[0];
@@ -129,14 +130,16 @@ export async function runLeadFeed({
     } else {
       log(
         `Lead feed seeded with ${matching.length} matching posts. Newest: ` +
-          `${matchKeyword(newest.text, keywords)}  ${preview(newest.text)}  ${newest.url}`,
+          `${matchKeyword(newest.text, keywords)}  ${preview(newest.text)}  ${oneLine(newest.url)}`,
       );
     }
   } else {
     for (const post of matching) {
       await notifier({ checkedAt: now(), keyword: matchKeyword(post.text, keywords), post });
+      notified.add(post.id);
     }
   }
 
   await writeJsonAtomic(statePath, { seen: capSeen([...posts.map((post) => post.id), ...seen]) });
+  notified.clear();
 }
