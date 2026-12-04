@@ -108,6 +108,7 @@ export async function runPoller({
   let lastSearchAt = -Infinity;
   let attempted = 0;
   let failed = 0;
+  let feedFailed = false;
 
   for (let i = 0; i < iterations; i++) {
     const cycleStart = now();
@@ -175,6 +176,7 @@ export async function runPoller({
         try {
           await searchCheck();
         } catch (err) {
+          feedFailed = true;
           log(`search check failed: ${err?.message ?? err}`);
         }
         lastSearchAt = now();
@@ -185,6 +187,7 @@ export async function runPoller({
       try {
         await leadCheck();
       } catch (err) {
+        feedFailed = true;
         log(`lead check failed: ${err?.message ?? err}`);
       }
     }
@@ -195,7 +198,7 @@ export async function runPoller({
     }
   }
 
-  return { attempted, failed };
+  return { attempted, failed, feedFailed };
 }
 
 async function requireFile(label, path) {
@@ -326,6 +329,9 @@ export async function main() {
 
     if (once && summary.attempted > 0 && summary.failed === summary.attempted) {
       throw new Error('Every product check failed');
+    }
+    if (once && summary.feedFailed) {
+      throw new Error('A feed check failed');
     }
   } finally {
     await daemon.close();

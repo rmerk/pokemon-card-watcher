@@ -4,7 +4,7 @@ Watch retailer product pages and tell you the moment a first-party seller will s
 
 A second feed reads @PokemonRestocks through a Nitter mirror for drop leads, and a third watches retailer search pages for a matching product that has no product page yet.
 
-One long-lived browser holds a warm page per watch and reads each retailer's own availability endpoint, so a check costs a fraction of a second instead of a browser launch. The default watch list covers the 30th Celebration Ultra-Premium Collection at Pokemon Center and four Best Buy listings, plus the Elite Trainer Box.
+One long-lived browser holds a warm page per watch and reads each retailer's own availability endpoint, so a check costs a fraction of a second instead of a browser launch. The default watch list covers the 30th Celebration Ultra-Premium Collection at Pokemon Center, the 2-pack Day & Night bundle at Costco, and four Best Buy listings including the Elite Trainer Box.
 
 ## What it actually buys you
 
@@ -27,7 +27,7 @@ An item counts as buyable only when the retailer offers online checkout, the off
 
 Some products appear on a retailer's search page before they have a product page of their own. `searches.json` holds search pages to watch. Each entry names the page, one or more keywords, and an optional price ceiling. A product matches when every keyword is a substring of its title, ignoring case, and its price is at or below the ceiling. A product with no price never matches when a ceiling is set.
 
-The daemon opens the page in the same browser as the watches and reads every product card it can find. It keys cards by product URL, takes the title from the card link, and takes the first price on the card. A loaded page with no cards returns an empty list, and a zero-card render is never saved: the first one waits for a non-empty render to seed, and a later one keeps the entry's previous matches, so a quiet search is not an error. A page with no title or fewer than 10,000 characters of HTML is a bot challenge, and the check fails.
+The daemon opens the page in the same browser as the watches and reads every product card it can find. It keys cards by product URL, takes the title from the card link, and takes the first price on the card. A loaded page with no cards returns an empty list, and a zero-card render is never saved: the first one waits for a non-empty render to seed, and a later one keeps the entry's previous matches, so a quiet search is not an error. A page with no title or fewer than 10,000 characters of HTML is a bot challenge, and the check fails. A page that says it could not find a match is a failed check, not an empty result, so the entry keeps its previous matches.
 
 The feed runs on its own interval, 300 seconds by default, after the product entries and before the lead feed. It seeds each search silently on its first non-empty render. Later runs notify each product URL that was not in the previous result set. A product that drops out of the results is forgotten without a notification. A change to an entry's `keywords` or `maxPrice` re-seeds it silently.
 
@@ -55,7 +55,7 @@ The default `searches.json` watches the Costco search page for `pokemon 30th cel
    npm run once
    ```
 
-   The first check of each watch seeds its record and sends no notification. The first run also seeds the lead feed, and each search entry seeds on its first non-empty render, so old posts and products already on the page do not notify. If every check fails, `npm run once` exits nonzero.
+   The first check of each watch seeds its record and sends no notification. The first run also seeds the lead feed, and each search entry seeds on its first non-empty render, so old posts and products already on the page do not notify. If every product check fails, or a configured feed check throws, `npm run once` exits nonzero.
 
 3. Start the poller.
 
@@ -73,10 +73,10 @@ The line holds the check time, the transition kind, the watch label, the price, 
 
 ## Speed, measured
 
-Against the live pages on 2026-12-04, five watches:
+Against the live pages on 2026-12-04, five of the six watches:
 
 - Warm pass, which opens each page once: 6.8 seconds.
-- Steady state, all five watches: 346 to 889 milliseconds per pass.
+- Steady state, all five measured watches: 346 to 889 milliseconds per pass.
 - Per observation: p50 218ms, p95 671ms.
 
 Best Buy answers a buy-box check in about 170ms. Pokemon Center is held to one request every 120 seconds, and falls back to the availability label on the page when its status endpoint is challenged. The Costco watch answers in about 0.7 seconds.

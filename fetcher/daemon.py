@@ -878,8 +878,11 @@ class Daemon:
         if is_challenge_page(page):
             raise ValueError("search page is a bot challenge")
         title = (page.title() or "").strip()
-        if title == "" or len(page.content()) < MIN_SEARCH_HTML:
+        html = page.content()
+        if title == "" or len(html) < MIN_SEARCH_HTML:
             raise ValueError("search page did not load")
+        if "not able to find a match" in html.lower():
+            raise ValueError("search page reports no match")
         return read_search_products(page)
 
     # --- holds -------------------------------------------------------------
