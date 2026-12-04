@@ -6,6 +6,10 @@ A second feed reads @PokemonRestocks through a Nitter mirror for drop leads, and
 
 One long-lived browser holds a warm page per watch and reads each retailer's own availability endpoint, so a check costs a fraction of a second instead of a browser launch. The default watch list covers the 30th Celebration Ultra-Premium Collection at Pokemon Center, the 2-pack Day & Night bundle at Costco, and four Best Buy listings including the Elite Trainer Box.
 
+## Signals: check-by-hand alerts
+
+`npm run signals` is a separate, low-traffic watcher with no browser. It reads restock newsletters, your own Discord channel, Best Buy's official API, and (when allowed) one retailer waiting-room page every 30 minutes, then tells you to go check by hand. The first block from any site stops every check against it. See [docs/signals.md](docs/signals.md). To turn on each retailer's own alerts, see [docs/retailer-alerts.md](docs/retailer-alerts.md).
+
 ## What it actually buys you
 
 A check reads the retailer's own buy-box or availability endpoint, not just the page's marketing JSON-LD. That distinction matters:
