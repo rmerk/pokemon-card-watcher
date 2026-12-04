@@ -375,6 +375,61 @@ test('a failed search fetch logs, leaves the record, and does not notify', async
   assert.ok(logs.some((line) => line.includes('search page reports no match')), logs.join('\n'));
 });
 
+test('runSearchFeed reports a failed fetch instead of throwing', async (t) => {
+  const statePath = await tempStatePath(t);
+  const result = await runSearchFeed({
+    searches: [SEARCH],
+    fetchProducts: async () => {
+      throw new Error('search page is a bot challenge');
+    },
+    notifier: () => {},
+    statePath,
+    log: () => {},
+    now: () => CHECKED_AT,
+  });
+
+  assert.equal(result?.failed, true);
+});
+
+test('runSearchFeed reports a failed notification', async (t) => {
+  const statePath = await tempStatePath(t);
+  await writeFile(statePath, JSON.stringify({ searches: { [SEARCH_URL]: record([UPC]) } }));
+  const result = await runSearchFeed({
+    searches: [SEARCH],
+    fetchProducts: async () => [UPC, ETB],
+    notifier: async () => {
+      throw new Error('notification failed');
+    },
+    statePath,
+    log: () => {},
+    now: () => CHECKED_AT,
+  });
+
+  assert.equal(result?.failed, true);
+});
+
+test('runSearchFeed reports a failed state save', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'poke-search-'));
+  const statePath = join(dir, 'searches.json');
+  await writeFile(statePath, JSON.stringify({ searches: { [SEARCH_URL]: record([UPC]) } }));
+  t.after(async () => {
+    await chmod(dir, 0o700);
+    await rm(dir, { recursive: true, force: true });
+  });
+  await chmod(dir, 0o500);
+
+  const result = await runSearchFeed({
+    searches: [SEARCH],
+    fetchProducts: async () => [UPC, ETB],
+    notifier: () => {},
+    statePath,
+    log: () => {},
+    now: () => CHECKED_AT,
+  });
+
+  assert.equal(result?.failed, true);
+});
+
 test('one failed search entry leaves its record alone while the other entry saves', async (t) => {
   const statePath = await tempStatePath(t);
   const other = { ...SEARCH, label: 'Other search', url: 'https://example.com/search?q=30th' };

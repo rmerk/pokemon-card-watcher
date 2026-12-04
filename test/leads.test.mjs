@@ -215,6 +215,42 @@ test('a fetch failure logs and leaves the state file untouched', async (t) => {
   assert.ok(logs.some((line) => line.includes('the mirror is down')), logs.join('\n'));
 });
 
+test('runLeadFeed reports a failed fetch instead of throwing', async (t) => {
+  const statePath = await tempStatePath(t);
+  const result = await runLeadFeed({
+    fetchPosts: async () => {
+      throw new Error('the mirror is down');
+    },
+    notifier: () => {},
+    statePath,
+    keywords: KEYWORDS,
+    log: () => {},
+  });
+
+  assert.equal(result?.failed, true);
+});
+
+test('runLeadFeed reports a failed state save without throwing', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'poke-leads-'));
+  const statePath = join(dir, 'leads.json');
+  await writeFile(statePath, JSON.stringify({ seen: ['1'] }));
+  t.after(async () => {
+    await chmod(dir, 0o700);
+    await rm(dir, { recursive: true, force: true });
+  });
+  await chmod(dir, 0o500);
+
+  const result = await runLeadFeed({
+    fetchPosts: async () => [post('2', 'Target restock')],
+    notifier: () => {},
+    statePath,
+    keywords: KEYWORDS,
+    log: () => {},
+  });
+
+  assert.equal(result?.failed, true);
+});
+
 test('a valid empty seen list does not reseed, so new posts still notify', async (t) => {
   const statePath = await tempStatePath(t);
   await writeFile(statePath, JSON.stringify({ seen: [] }));

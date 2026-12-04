@@ -3,8 +3,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { runLeadFeed } from '../src/leads.mjs';
 import { notifyFor, runPoller } from '../src/poll.mjs';
 import { AVAILABILITY } from '../src/product.mjs';
+import { runSearchFeed } from '../src/search.mjs';
 
 const WATCH = {
   id: 'pc-upc-day',
@@ -12,6 +14,13 @@ const WATCH = {
   retailer: 'pokemoncenter',
   url: 'https://www.pokemoncenter.com/product/10-10448-121',
   seller: 'Pokémon Center',
+  maxPrice: 179.99,
+};
+
+const SEARCH = {
+  label: 'Costco 30th Celebration',
+  url: 'https://www.costco.com/s?keyword=pokemon+30th+celebration',
+  keywords: ['30th'],
   maxPrice: 179.99,
 };
 
@@ -445,6 +454,73 @@ test('a clean run reports no feed failure', async (t) => {
   });
 
   assert.equal(summary.feedFailed, false);
+});
+
+test('a failed search feed propagates through runPoller as feedFailed', async (t) => {
+  const statePath = await tempState(t);
+  const searchStatePath = join(statePath, '..', 'searches.json');
+  let feedResult;
+
+  const summary = await runPoller({
+    watchlist: [WATCH],
+    observe: async () => observation(),
+    notifier: async () => {},
+    statePath,
+    tickMs: 1,
+    searchIntervalMs: 0,
+    searchCheck: async () => {
+      feedResult = await runSearchFeed({
+        searches: [SEARCH],
+        fetchProducts: async () => {
+          throw new Error('search page is a bot challenge');
+        },
+        notifier: async () => {},
+        statePath: searchStatePath,
+        log: () => {},
+      });
+      if (feedResult?.failed === true) throw new Error('search feed failed');
+    },
+    iterations: 1,
+    sleep: async () => {},
+    now: () => 0,
+    log: () => {},
+  });
+
+  assert.equal(feedResult?.failed, true);
+  assert.equal(summary.feedFailed, true);
+});
+
+test('a failed lead feed propagates through runPoller as feedFailed', async (t) => {
+  const statePath = await tempState(t);
+  const leadStatePath = join(statePath, '..', 'leads.json');
+  let feedResult;
+
+  const summary = await runPoller({
+    watchlist: [WATCH],
+    observe: async () => observation(),
+    notifier: async () => {},
+    statePath,
+    tickMs: 1,
+    leadCheck: async () => {
+      feedResult = await runLeadFeed({
+        fetchPosts: async () => {
+          throw new Error('nitter is down');
+        },
+        notifier: async () => {},
+        statePath: leadStatePath,
+        keywords: ['target'],
+        log: () => {},
+      });
+      if (feedResult?.failed === true) throw new Error('lead feed failed');
+    },
+    iterations: 1,
+    sleep: async () => {},
+    now: () => 0,
+    log: () => {},
+  });
+
+  assert.equal(feedResult?.failed, true);
+  assert.equal(summary.feedFailed, true);
 });
 
 test('the search check runs after the product entries and before the lead check', async (t) => {
