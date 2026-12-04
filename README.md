@@ -29,7 +29,7 @@ Some products appear on a retailer's search page before they have a product page
 
 The daemon opens the page in the same browser as the watches and reads every product card it can find. It keys cards by product URL, takes the title from the card link, and takes the first price on the card. A loaded page with no cards returns an empty list, and a zero-card render is never saved: the first one waits for a non-empty render to seed, and a later one keeps the entry's previous matches, so a quiet search is not an error. A page with no title or fewer than 10,000 characters of HTML is a bot challenge, and the check fails. A page that says it could not find a match is a failed check, not an empty result, so the entry keeps its previous matches.
 
-The feed runs on its own interval, 300 seconds by default, after the product entries and before the lead feed. It seeds each search silently on its first non-empty render. Later runs notify each product URL that was not in the previous result set. A product that drops out of the results is forgotten without a notification. A change to an entry's `keywords` or `maxPrice` re-seeds it silently.
+The feed runs on its own interval, 300 seconds by default, after the product entries and before the lead feed. It seeds each search silently on its first non-empty render. Later runs notify each product URL not seen in the current config generation. A URL that drops out and returns stays silent. A change to an entry's `keywords` or `maxPrice` starts a new generation and re-seeds it silently.
 
 The default `searches.json` watches the Costco search page for `pokemon 30th celebration` and matches titles that contain `30th` at or below $179.99. A $349.97 puzzle and a $179.99 Nintendo gift card that the page returned on 2026-12-03 do not match. The 2-pack Day & Night bundle is watched directly as a product page instead, because Costco's search results do not list it.
 
@@ -55,7 +55,7 @@ The default `searches.json` watches the Costco search page for `pokemon 30th cel
    npm run once
    ```
 
-   The first check of each watch seeds its record and sends no notification. The first run also seeds the lead feed, and each search entry seeds on its first non-empty render, so old posts and products already on the page do not notify. If every product check fails, or a configured feed check throws, `npm run once` exits nonzero.
+   The first check of each watch seeds its record and sends no notification. The first run also seeds the lead feed, and each search entry seeds on its first non-empty render, so old posts and products already on the page do not notify. If every product check fails, a configured feed check throws, `searches.json` is broken, or a product-state save fails, `npm run once` exits nonzero. A broken `searches.json` does not stop the product watches.
 
 3. Start the poller.
 
@@ -152,7 +152,7 @@ The channel is off until `POKE_IMESSAGE_TO` is set. Sends run through the macOS 
 
 ## The search list
 
-`searches.json` holds search pages to watch. Each entry names the page, one or more keywords, and an optional price ceiling. A product matches when every keyword is a substring of its title, ignoring case, and its price is at or below the ceiling. A product with no price never matches when a ceiling is set. A missing file is an empty list.
+`searches.json` holds search pages to watch. Each entry names the page, one or more keywords, and an optional price ceiling. A product matches when every keyword is a substring of its title, ignoring case, and its price is at or below the ceiling. A product with no price never matches when a ceiling is set. A missing file is an empty list and startup names the missing path. Invalid JSON or a wrong shape disables the feed for the run without stopping the product watches.
 
 A new match prints one line and shows a notification titled `Pokemon product found`:
 
