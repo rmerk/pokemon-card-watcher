@@ -40,15 +40,9 @@ class FakePage:
         self.server = server
         self.html = ""
         self.gotos = 0
-        self.reloads = 0
 
     def goto(self, url, **kwargs):
         self.gotos += 1
-        self.html = self.server["html"]
-        return self
-
-    def reload(self, **kwargs):
-        self.reloads += 1
         self.html = self.server["html"]
         return self
 
@@ -97,7 +91,6 @@ class CostcoObserveTest(unittest.TestCase):
         self.assertEqual(first["availability"], daemon.OUT_OF_STOCK)
         self.assertEqual(second["availability"], daemon.IN_STOCK)
         self.assertEqual(page.gotos, 3)
-        self.assertEqual(page.reloads, 0)
 
 
 if __name__ == "__main__":
