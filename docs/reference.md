@@ -116,9 +116,7 @@ GET /tpci-ecommweb-api/product/status/<offerId>
 
 `_availability[0].state` maps to availability: `AVAILABLE` and `PRE_ORDER` to `IN_STOCK`, `NOT_AVAILABLE` and `SOLD_OUT` to `OUT_OF_STOCK`, `COMING_SOON` and `DISCONTINUED` to `UNAVAILABLE`, anything else to `UNKNOWN`.
 
-Pokemon Center answers the status endpoint with a DataDome challenge under repeated calls. On 2026-12-04 it returned a captcha redirect for the status call while serving the product page normally, with `$179.99 UNAVAILABLE` rendered next to the product name. The adapter therefore falls back to the page: it reloads once and reads the label a customer sees, mapping `Add to Cart` and `Add to Bag` to `IN_STOCK`, `Sold Out` and `Out of Stock` to `OUT_OF_STOCK`, and `Unavailable` and `Coming Soon` to `UNAVAILABLE`. The evidence string says which signal answered.
-
-The label match is ordered, because "unavailable" contains "available" and a dead listing must never read as in stock. A page load is heavier than the API call, so the watch asks for one every 120 seconds.
+Pokemon Center protects the site with DataDome. On 2026-12-04, a check every 120 seconds with a page reload on each blocked status call got the home IP blocked. The watch now calls the status endpoint once every 30 minutes and never reloads the page. The first challenge, on the page or on the status call, stops the watch: it reports `CHALLENGE` with `stopped until restart` in the evidence and makes no further request until the daemon restarts (`npm run pause`, then `npm run resume`). The blind alert tells you it stopped.
 
 ## Change detection
 
@@ -357,14 +355,14 @@ The search text holds `FOUND`, the entry label, the price, the product title, an
 
 `holdId` is the watch id that addresses an open hold.
 
-The daemon answers `observe` from a per-watch cache when the last check is newer than the retailer's minimum spacing, marking the reply `cached: true`. That is what lets Node tick every two seconds while Pokemon Center sees one request every twenty-five.
+The daemon answers `observe` from a per-watch cache when the last check is newer than the retailer's minimum spacing, marking the reply `cached: true`. That is what lets Node tick every two seconds while Pokemon Center sees one request every thirty minutes.
 
 A dead daemon is respawned on the next request. A request in flight when the daemon dies rejects with the exit status.
 
 ## Limits
 
 - **One browser seat.** CloakBrowser allows one session, and a killed session holds its seat for about four minutes. The daemon is the only browser user, and the lead and search feeds run through it. `npm run pause` closes the browser cleanly before it returns, so a hold or a buy can start immediately; a crash costs up to four minutes of blindness.
-- **Pokemon Center rate-limits.** Repeated calls produce a DataDome challenge. The status endpoint can be blocked while the page still loads, which is why the page label is the fallback. A challenge doubles the wait, up to sixteen times the base (about 32 minutes at a 120 second base), and one clean read resets it, because retrying at the base interval keeps the block alive. Detection there cannot be faster than the challenge allows; the queue is the mechanism that makes a drop winnable.
+- **Pokemon Center blocks.** Repeated calls produce a DataDome challenge, and a 120 second check got the home IP blocked on 2026-12-04. The watch runs every 30 minutes and stops at its first challenge until the daemon restarts, because any retry into a block keeps it alive. Other retailers still double the wait on each challenge, up to sixteen times the base, and one clean read resets it. Detection there cannot be faster than the challenge allows; the queue is the mechanism that makes a drop winnable.
 - **Best Buy has no first-party 30th UPC listing.** All seven 30th Celebration Ultra-Premium Collection pages are marketplace-only, with resellers from $389 to $1399 against a $179.99 MSRP. The watch entries stay because a first-party listing would appear as a `Best Buy` offer on one of them.
 - **Best Buy's first-party seller string** is assumed to be `Best Buy`. It has not been observed on a 30th UPC listing because none has carried a first-party offer.
 - **The final click needs a stored login.** The driver stops at a sign-in wall and reports `NEEDS_LOGIN`. Run `npm run signin -- <retailer>` once so the profile holds a session; without it an armed order can never reach Place Order.
