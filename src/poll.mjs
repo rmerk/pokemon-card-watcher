@@ -213,7 +213,14 @@ export async function main() {
   const config = readConfig();
   const once = process.argv.includes('--once');
   const watchlist = await loadWatchlist(config.watchlistPath);
-  const searches = config.searchesEnabled ? await loadSearches(config.searchesPath) : [];
+  const searchFeed = { entries: [], error: null };
+  if (config.searchesEnabled) {
+    try {
+      searchFeed.entries = await loadSearches(config.searchesPath);
+    } catch (err) {
+      searchFeed.error = err;
+    }
+  }
 
   await requireFile('the Python interpreter', config.pythonPath);
   await requireFile('the daemon', config.daemonPath);
@@ -262,14 +269,20 @@ export async function main() {
 
   if (!config.searchesEnabled) {
     console.log('Search feed disabled.');
-  } else if (searches.length === 0) {
+  } else if (searchFeed.error !== null) {
+    console.log(`Search feed is broken: ${searchFeed.error.message}`);
+    console.log(
+      `  Fix or remove ${config.searchesPath} and restart to enable the search feed. ` +
+        'The product watches keep running.',
+    );
+  } else if (searchFeed.entries.length === 0) {
     console.log('Search feed: no entries.');
   } else {
     console.log(
-      `Search feed: ${searches.length} entries every ${config.searchesIntervalSec}s ` +
+      `Search feed: ${searchFeed.entries.length} entries every ${config.searchesIntervalSec}s ` +
         `(state ${config.searchesStatePath})`,
     );
-    for (const entry of searches) {
+    for (const entry of searchFeed.entries) {
       const ceiling = entry.maxPrice === null ? 'no ceiling' : `max $${entry.maxPrice}`;
       console.log(`  ${entry.label}: ${entry.url} (${entry.keywords.join(', ')}, ${ceiling})`);
     }
@@ -296,10 +309,10 @@ export async function main() {
     : null;
 
   const searchCheck =
-    config.searchesEnabled && searches.length > 0
+    config.searchesEnabled && searchFeed.error === null && searchFeed.entries.length > 0
       ? async () => {
           const result = await runSearchFeed({
-            searches,
+            searches: searchFeed.entries,
             fetchProducts: async (entry) =>
               parseSearchProducts({ ok: true, products: await daemon.search(entry.url) }),
             notifier: async (match) => {
@@ -335,6 +348,9 @@ export async function main() {
     }
     if (once && summary.feedFailed) {
       throw new Error('A feed check failed');
+    }
+    if (once && searchFeed.error !== null) {
+      throw searchFeed.error;
     }
   } finally {
     await daemon.close();
