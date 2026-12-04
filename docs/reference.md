@@ -97,6 +97,38 @@ Each watch is compared with its own previous observation.
 
 A watch that stays blind for `POKE_BLIND_ALERT_AFTER` consecutive checks alerts once as `unreadable`, then stays quiet until it can read the page again.
 
+## Holding a queue
+
+`npm run hold -- <watch id>` opens the watch page once and reads it on a short interval without navigating, because a reload forfeits a waiting-room place. The daemon returns raw page signals and Node classifies them.
+
+| Hold state | Meaning |
+|---|---|
+| `QUEUED` | A waiting room is showing a position. |
+| `ADMITTED` | The queue page is gone and the product page is showing. |
+| `CHALLENGE` | A DataDome challenge is showing. |
+| `UNAVAILABLE` | The page says the item is gone. |
+| `UNKNOWN` | None of the above. |
+
+## Checkout
+
+An order runs only from an intent file. `parseIntent` refuses a wrong authorization phrase, an unknown watch, a quantity outside one to five, a `maxTotal` below the watch ceiling times the quantity, a window in the past, and a non-boolean `completeWithoutMe`.
+
+The driver returns one status:
+
+| Status | Meaning |
+|---|---|
+| `REFUSED` | No first-party offer, or its price is above the watch ceiling. |
+| `NOT_BUYABLE` | The fresh observation is not `IN_STOCK`. |
+| `STOPPED_CEILING` | A total exceeded `maxTotal`. Nothing was ordered. |
+| `STOPPED_DEVIATION` | The page did not do what the step needed. The detail names it. |
+| `AT_PAYMENT` | The cart is correct and the intent does not allow completing. |
+| `NEEDS_LOGIN` | Checkout wants a sign-in. Nothing was ordered. |
+| `COMPLETED` | A confirmation was seen after Place Order. |
+
+Two checks guard the cart. The add-to-cart click waits for the page to load and for the header badge to change, because the buy box is inert before the bundle hydrates and the cart page renders whatever the add request has committed. An empty cart has no badge at all, so absence counts as zero; the badge appears about 1.5 seconds after a committed add. The cart must then hold exactly one line whose line total is the offer price times the authorized quantity. A cart with another item stops the order instead of deleting it, and a doubled quantity stops it instead of buying two.
+
+The click helper dispatches at most one click. A click that throws may still have landed, and on an add-to-cart or Place Order button a second click buys twice.
+
 ## State files
 
 The product state file holds one observation per watch id:
@@ -151,9 +183,14 @@ The lead state file holds the most recent post ids, newest first, capped at 500.
 {"id":"r1","ok":true,"observation":{...}}
 {"id":"r2","op":"leads","url":"https://nitter.tiekoetter.is/PokemonRestocks"}
 {"id":"r2","ok":true,"posts":[...]}
-{"id":"r3","op":"ping"}
-{"id":"r4","op":"restart"}
-{"id":"r5","op":"quit"}
+{"id":"r3","op":"hold:start","watch":{...}}
+{"id":"r3","ok":true,"signals":{...}}
+{"id":"r4","op":"hold:poll","watchId":"pc-upc-day"}
+{"id":"r5","op":"hold:stop","watchId":"pc-upc-day"}
+{"id":"r6","op":"checkout","intent":{...},"watch":{...}}
+{"id":"r7","op":"ping"}
+{"id":"r8","op":"restart"}
+{"id":"r9","op":"quit"}
 ```
 
 The daemon answers `observe` from a per-watch cache when the last check is newer than the retailer's minimum spacing, marking the reply `cached: true`. That is what lets Node tick every two seconds while Pokemon Center sees one request every twenty-five.
@@ -166,6 +203,8 @@ A dead daemon is respawned on the next request. A request in flight when the dae
 - **Pokemon Center rate-limits.** Repeated calls produce a DataDome challenge that also blocks navigation. The 25 second floor is a hard constraint, not a tuning knob. Detection there cannot be faster than the challenge allows; the queue is the mechanism that makes a drop winnable.
 - **Best Buy has no first-party 30th UPC listing.** All seven 30th Celebration Ultra-Premium Collection pages are marketplace-only, with resellers from $389 to $1399 against a $179.99 MSRP. The watch entries stay because a first-party listing would appear as a `Best Buy` offer on one of them.
 - **Best Buy's first-party seller string** is assumed to be `Best Buy`. It has not been observed on a 30th UPC listing because none has carried a first-party offer.
+- **The final click needs a stored login.** The driver stops at a sign-in wall and reports `NEEDS_LOGIN`. Run `npm run signin -- <retailer>` once so the profile holds a session; without it an armed order can never reach Place Order.
+- **`buttonState=ADD_TO_CART` is not proof the page can add.** On 2026-12-04 the DJI Osmo Mobile 7P returned `ADD_TO_CART` from the gateway, its page rendered an enabled Add to Cart, and the click added nothing. The cart guard stopped the order with `STOPPED_DEVIATION`, but detection still reports `IN_STOCK` for a listing like that.
 - **One seller and one price ceiling per entry.**
 - **Online listing only.** No store stock, shipping estimates, or purchase limits.
 - **The Nitter mirror** can change its markup or go down. A change to `.timeline-item`, `.tweet-content`, or `.tweet-date a` breaks the lead feed until the selectors are updated.

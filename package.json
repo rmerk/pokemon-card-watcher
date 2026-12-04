@@ -9,6 +9,9 @@
   "scripts": {
     "poll": "node --env-file-if-exists=.env src/poll.mjs",
     "once": "node --env-file-if-exists=.env src/poll.mjs --once",
+    "hold": "node --env-file-if-exists=.env src/hold-cli.mjs",
+    "signin": "node --env-file-if-exists=.env src/signin.mjs",
+    "buy": "node --env-file-if-exists=.env src/buy.mjs",
     "test": "node --test"
   }
 }

@@ -14,6 +14,7 @@ export function startDaemon({
   log = console.log,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   interpreterArgs = ['-I'],
+  daemonArgs = [],
   spawnProcess = spawn,
 } = {}) {
   let child = null;
@@ -69,7 +70,7 @@ export function startDaemon({
 
   function launch() {
     exitError = null;
-    child = spawnProcess(pythonPath, [...interpreterArgs, scriptPath], {
+    child = spawnProcess(pythonPath, [...interpreterArgs, scriptPath, ...daemonArgs], {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
@@ -140,6 +141,21 @@ export function startDaemon({
     async leads(url) {
       const reply = await request({ op: 'leads', url });
       return reply.posts;
+    },
+    async holdStart(holdId, url) {
+      const reply = await request({ op: 'hold:start', holdId, url });
+      return reply.signals;
+    },
+    async holdPoll(holdId) {
+      const reply = await request({ op: 'hold:poll', holdId });
+      return reply.signals;
+    },
+    async holdStop(holdId) {
+      return request({ op: 'hold:stop', holdId });
+    },
+    async checkout(intent, watch) {
+      const reply = await request({ op: 'checkout', intent, watch });
+      return reply.result;
     },
     ping() {
       return request({ op: 'ping' });

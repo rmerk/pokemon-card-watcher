@@ -28,9 +28,16 @@ import time
 import traceback
 from urllib.parse import quote, urljoin
 
+# Run with -I, which keeps the script directory off sys.path, so the sibling
+# pricing module needs an explicit entry. Both files are ours, not untrusted.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 from cloakbrowser import launch_persistent_context
 
+from pricing import first_party_offer, read_price, read_total
+
 PROFILE = "/Users/rchoi/Developer/personal/pokemon-card-watcher/.state/profile"
+ORDERS_DIR = "/Users/rchoi/Developer/personal/pokemon-card-watcher/.state/orders"
 
 # Availability vocabulary. Ordered from most to least actionable.
 IN_STOCK = "IN_STOCK"
@@ -144,37 +151,6 @@ def clear_stale_lock(profile):
     log(f"cleared a stale browser profile lock left by pid {pid}")
 
 
-def first_party_price(offers, seller, max_price):
-    """The price of the first offer from the named seller inside the ceiling.
-
-    A page with no such offer is a marketplace-only page, and its price is
-    unknown rather than merely high.
-    """
-    wanted = (seller or "").strip().lower()
-    for offer in offers:
-        if not isinstance(offer, dict):
-            continue
-        name = offer.get("seller")
-        if isinstance(name, dict):
-            name = name.get("name")
-        if not isinstance(name, str) or name.strip().lower() != wanted:
-            continue
-        price = offer.get("price")
-        if isinstance(price, bool):
-            price = None
-        if isinstance(price, str):
-            try:
-                price = float(price)
-            except ValueError:
-                price = None
-        if not isinstance(price, (int, float)):
-            price = None
-        if max_price is not None and price is not None and price > max_price:
-            continue
-        return price
-    return None
-
-
 def read_product(page):
     """Read the first Product JSON-LD block. Returns (name, offers)."""
     html = page.content()
@@ -229,7 +205,8 @@ class Adapter:
         if cache.get("at") and age < self.jsonld_ttl_s:
             return cache["name"], cache["price"]
         name, offers = read_product(page)
-        price = first_party_price(offers, watch.get("seller"), watch.get("maxPrice"))
+        offer = first_party_offer(offers, watch.get("seller"))
+        price = None if offer is None else offer["price"]
         cache.update({"at": time.time(), "name": name, "price": price})
         return name, price
 
@@ -338,6 +315,102 @@ ADAPTERS = {
     PokemonCenterAdapter.name: PokemonCenterAdapter,
 }
 
+# Checkout vocabulary. The driver returns one of these and never invents one.
+COMPLETED = "COMPLETED"
+AT_PAYMENT = "AT_PAYMENT"
+NEEDS_LOGIN = "NEEDS_LOGIN"
+NOT_BUYABLE = "NOT_BUYABLE"
+STOPPED_CEILING = "STOPPED_CEILING"
+STOPPED_DEVIATION = "STOPPED_DEVIATION"
+REFUSED = "REFUSED"
+
+ADD_TO_CART_NAMES = [r"add to cart", r"add to bag"]
+PLACE_ORDER_NAMES = [r"place order", r"place your order", r"submit order"]
+CHECKOUT_NAMES = [r"checkout", r"check out", r"proceed to checkout"]
+
+LOGIN_MARKERS = re.compile(
+    r"sign in|sign-in|log in|login|create an account|forgot password", re.IGNORECASE
+)
+
+# Best Buy marks each cart line with this test id. Other retailers fall back to
+# counting the remove controls, one per line.
+CART_JS = """() => {
+    const priced = document.querySelectorAll('[data-testid="cart-item__price"]');
+    if (priced.length > 0) {
+        return {lines: priced.length, priceText: priced[0].innerText || ''};
+    }
+    const removes = [...document.querySelectorAll('button, a')].filter((el) => {
+        const text = (el.innerText || el.textContent || '').trim().toLowerCase();
+        return text === 'remove' || text === 'delete';
+    });
+    return {lines: removes.length, priceText: ''};
+}"""
+
+
+def click_text(page, names, timeout_ms=12_000):
+    """Click the first visible button or link whose text matches a pattern.
+
+    Finding retries until the deadline. Clicking happens at most once: a click
+    can throw after it has already landed, and on a cart or order button a
+    second click buys twice. Every caller verifies the result afterwards.
+    """
+    deadline = time.monotonic() + timeout_ms / 1000
+    while time.monotonic() < deadline:
+        for name in names:
+            pattern = re.compile(name, re.IGNORECASE)
+            for role in ("button", "link"):
+                try:
+                    locator = page.get_by_role(role, name=pattern)
+                    if locator.count() == 0:
+                        continue
+                except Exception:
+                    continue
+                try:
+                    locator.first.click(timeout=4000)
+                except Exception as err:  # noqa: BLE001 - the click may still have landed
+                    log(f"click {name!r} raised after dispatch: {err}")
+                return name
+        page.wait_for_timeout(400)
+    return None
+
+
+def screenshot(page, watch_id, step):
+    directory = os.path.join(ORDERS_DIR, watch_id)
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, f"{int(time.time() * 1000)}-{step}.png")
+    try:
+        page.screenshot(path=path, full_page=True)
+        return path
+    except Exception as err:  # noqa: BLE001 - an audit image must not stop a purchase
+        log(f"screenshot failed for {step}: {err}")
+        return None
+
+
+# Raw signals from a held page. The daemon reports what the page shows and
+# Node decides what it means, so the classification stays unit-testable.
+HOLD_SIGNALS_JS = """() => {
+    const body = document.body ? document.body.innerText : '';
+    const buttons = [];
+    for (const el of document.querySelectorAll('button, a[role=button], [role=button]')) {
+        const t = (el.innerText || el.getAttribute('aria-label') || '')
+            .replace(/\\s+/g, ' ').trim();
+        if (t && t.length <= 60) buttons.push(t);
+    }
+    let captcha = false;
+    for (const f of document.querySelectorAll('iframe')) {
+        if ((f.src || '').includes('captcha-delivery.com/captcha')) captcha = true;
+    }
+    return {
+        url: location.href,
+        title: document.title,
+        textLength: body.length,
+        text: body.slice(0, 3000),
+        buttons: [...new Set(buttons)].slice(0, 25),
+        hasCaptcha: captcha,
+        jsonLdBlocks: document.querySelectorAll('script[type="application/ld+json"]').length,
+    };
+}"""
+
 
 class Daemon:
     def __init__(self, headless=True):
@@ -348,6 +421,7 @@ class Daemon:
         self.jsonld_cache = {}
         self.adapters = {}
         self.lead_page = None
+        self.holds = {}
 
     # --- browser lifecycle -------------------------------------------------
 
@@ -367,6 +441,7 @@ class Daemon:
             finally:
                 self.context = None
                 self.pages.clear()
+                self.holds.clear()
                 self.lead_page = None
 
     def restart(self):
@@ -474,6 +549,237 @@ class Daemon:
             raise ValueError("No timeline item had a status link")
         return posts
 
+    # --- holds -------------------------------------------------------------
+
+    def hold_start(self, hold_id, url):
+        """Open a page and leave it open. A waiting room must never reload,
+        because a reload gives up the place in line."""
+        self.start()
+        page = self.holds.get(hold_id)
+        if page is not None and not page.is_closed():
+            return self.hold_signals(hold_id)
+        log(f"holding {hold_id} at {url}")
+        page = self.context.new_page()
+        page.goto(url, wait_until="domcontentloaded", timeout=45_000)
+        self.holds[hold_id] = page
+        return self.hold_signals(hold_id)
+
+    def hold_signals(self, hold_id):
+        page = self.holds.get(hold_id)
+        if page is None or page.is_closed():
+            raise ValueError(f"no open page for hold {hold_id}")
+        return page.evaluate(HOLD_SIGNALS_JS)
+
+    def hold_stop(self, hold_id):
+        page = self.holds.pop(hold_id, None)
+        if page is not None and not page.is_closed():
+            page.close()
+        return {"ok": True, "stopped": hold_id}
+
+    # --- checkout ----------------------------------------------------------
+
+    def checkout(self, intent, watch):
+        """Drive one armed order as far as the intent allows.
+
+        Every guard runs before the action it protects, and every step leaves a
+        screenshot, so a purchase can be audited afterwards.
+        """
+        steps = []
+
+        def step(name, detail, page=None):
+            shot = screenshot(page, watch["id"], name) if page is not None else None
+            steps.append({"step": name, "detail": detail, "screenshot": shot})
+            log(f"checkout {watch['id']} {name}: {detail}")
+
+        def done(status, **extra):
+            return {"status": status, "steps": steps, **extra}
+
+        page = self.page_for(watch)
+        if is_challenge_page(page):
+            step("precondition", "challenge on the product page", page)
+            return done(CHALLENGE)
+
+        # Re-read the retailer instead of trusting a cached observation.
+        self.cache.pop(watch["id"], None)
+        observation = self.observe(watch)
+        step("precondition", f"{observation['availability']} price={observation['price']}")
+
+        if observation["availability"] != IN_STOCK:
+            return done(NOT_BUYABLE, availability=observation["availability"])
+
+        price = observation["price"]
+        ceiling = watch.get("maxPrice")
+        if price is None:
+            step("precondition", "no new first-party offer on the page", page)
+            return done(REFUSED)
+        if ceiling is not None and price > ceiling:
+            step("precondition", f"price {price} is above the {ceiling} ceiling", page)
+            return done(REFUSED)
+        if price * intent["quantity"] > intent["maxTotal"]:
+            step("precondition", f"{price} x {intent['quantity']} exceeds {intent['maxTotal']}", page)
+            return done(STOPPED_CEILING, price=price)
+
+        # The buy box is server-rendered but inert until the bundle hydrates,
+        # and a click before that lands on nothing.
+        try:
+            page.wait_for_load_state("load", timeout=30_000)
+        except Exception:
+            pass
+
+        if intent["quantity"] > 1:
+            selected = self.set_quantity(page, intent["quantity"])
+            step("quantity", f"requested {intent['quantity']}: {selected}", page)
+            if selected != intent["quantity"]:
+                return done(STOPPED_DEVIATION, detail="could not set the quantity")
+
+        # An empty cart has no badge at all, so absence is the baseline zero.
+        before = (self.cart_count(page) or "0") if watch.get("retailer") == "bestbuy" else None
+        clicked = click_text(page, ADD_TO_CART_NAMES)
+        step("add_to_cart", clicked or "no add-to-cart control", page)
+        if clicked is None:
+            return done(STOPPED_DEVIATION, detail="no add-to-cart control")
+
+        # The cart page renders whatever the add request has committed, so
+        # navigating before the site acknowledges the add reads a stale cart.
+        if before is not None:
+            try:
+                page.wait_for_function(
+                    """(before) => {
+                        const el = document.querySelector('[data-testid="cart-count"]');
+                        const now = el ? (el.innerText || el.textContent || '').trim() : '0';
+                        return now !== before;
+                    }""",
+                    arg=before,
+                    timeout=10_000,
+                )
+            except Exception:
+                pass
+
+        origin = re.match(r"https?://[^/]+", watch["url"]).group(0)
+        page.goto(origin + "/cart", wait_until="domcontentloaded", timeout=45_000)
+        try:
+            page.wait_for_function(
+                """() => document.querySelector('[data-testid="cart-item__price"]')
+                    || /cart is empty/i.test(document.body.innerText)""",
+                timeout=8000,
+            )
+        except Exception:
+            pass
+        cart = self.read_cart(page)
+        if cart is None:
+            step("cart", "could not read the cart", page)
+            return done(STOPPED_DEVIATION, detail="could not read the cart")
+        if cart["lines"] == 0:
+            step("cart", "add to cart did not register", page)
+            return done(STOPPED_DEVIATION, detail="add to cart did not register")
+        if cart["lines"] > 1:
+            # Clearing the rest of the cart would be a destructive act outside
+            # the intent, and its total would be other items plus this one.
+            detail = f"the cart held {cart['lines'] - 1} item(s) before this order; clear it and retry"
+            step("cart", detail, page)
+            return done(STOPPED_DEVIATION, detail=detail)
+        expected = price * intent["quantity"]
+        if cart["lineTotal"] is not None and abs(cart["lineTotal"] - expected) > 0.01:
+            detail = (
+                f"the cart line is {cart['lineTotal']}, not the {expected} "
+                f"for {intent['quantity']} unit(s)"
+            )
+            step("cart", detail, page)
+            return done(STOPPED_DEVIATION, detail=detail)
+        text = page.inner_text("body")
+        total = read_total(text)
+        step("cart", f"1 line item, total={total}")
+
+        if total is None:
+            return done(STOPPED_DEVIATION, detail="could not read the cart total")
+        if total > intent["maxTotal"]:
+            step("cart_ceiling", f"total {total} exceeds {intent['maxTotal']}", page)
+            return done(STOPPED_CEILING, total=total)
+
+        if not intent["completeWithoutMe"]:
+            step("stop", "intent does not allow completing the order", page)
+            return done(AT_PAYMENT, total=total)
+
+        clicked = click_text(page, CHECKOUT_NAMES)
+        step("checkout", clicked or "no checkout control", page)
+        if clicked is None:
+            return done(STOPPED_DEVIATION, detail="no checkout control")
+
+        page.wait_for_timeout(2000)
+        if self.needs_login(page):
+            step("login", "the site wants a sign-in before payment", page)
+            return done(NEEDS_LOGIN)
+
+        text = page.inner_text("body")
+        total = read_total(text)
+        if total is not None and total > intent["maxTotal"]:
+            step("payment_ceiling", f"total {total} exceeds {intent['maxTotal']}", page)
+            return done(STOPPED_CEILING, total=total)
+
+        clicked = click_text(page, PLACE_ORDER_NAMES)
+        step("place_order", clicked or "no place-order control", page)
+        if clicked is None:
+            return done(AT_PAYMENT, total=total, detail="no place-order control found")
+
+        page.wait_for_timeout(3000)
+        text = page.inner_text("body").lower()
+        step("confirmation", "checked for an order confirmation")
+        if "thank you" in text or "order number" in text or "order confirmed" in text:
+            return done(COMPLETED, total=total)
+        return done(STOPPED_DEVIATION, total=total, detail="no confirmation after placing the order")
+
+    def read_cart(self, page):
+        """The cart's line count and first line total, or None when unreadable."""
+        try:
+            raw = page.evaluate(CART_JS)
+        except Exception:
+            return None
+        return {
+            "lines": int(raw.get("lines") or 0),
+            "lineTotal": read_price(raw.get("priceText") or ""),
+        }
+
+    def cart_count(self, page):
+        """The header cart badge text, or None when the page has no badge."""
+        try:
+            return page.evaluate(
+                """() => {
+                    const el = document.querySelector('[data-testid="cart-count"]');
+                    return el ? (el.innerText || el.textContent || '').trim() : null;
+                }"""
+            )
+        except Exception:
+            return None
+
+    def set_quantity(self, page, quantity):
+        """Set a quantity dropdown. Returns the value the page accepted."""
+        try:
+            selects = page.query_selector_all("select")
+            for select in selects:
+                try:
+                    page.select_option(
+                        f"select[name='{select.get_attribute('name')}']", str(quantity)
+                    )
+                    page.wait_for_timeout(800)
+                    return quantity
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return None
+
+    def needs_login(self, page):
+        try:
+            if page.query_selector("input[type='password']") is not None:
+                return True
+        except Exception:
+            pass
+        try:
+            text = page.inner_text("body")
+        except Exception:
+            return False
+        return len(LOGIN_MARKERS.findall(text)) > 0 and "order" not in text.lower()
+
     def handle(self, request):
         op = request.get("op")
         if op == "observe":
@@ -481,6 +787,14 @@ class Daemon:
             return {"ok": True, "observation": self.observe(watch)}
         if op == "leads":
             return {"ok": True, "posts": self.read_leads(request["url"])}
+        if op == "hold:start":
+            return {"ok": True, "signals": self.hold_start(request["holdId"], request["url"])}
+        if op == "hold:poll":
+            return {"ok": True, "signals": self.hold_signals(request["holdId"])}
+        if op == "hold:stop":
+            return self.hold_stop(request["holdId"])
+        if op == "checkout":
+            return {"ok": True, "result": self.checkout(request["intent"], request["watch"])}
         if op == "ping":
             return {"ok": True, "pong": True}
         if op == "restart":

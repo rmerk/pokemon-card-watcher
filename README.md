@@ -13,9 +13,11 @@ A check reads the retailer's own buy-box or availability endpoint, not just the 
 
 An item counts as buyable only when the retailer offers online checkout, the offer is first-party, and its price is known and inside the ceiling.
 
-## What it does not do yet
+## What it will not do
 
-It does not sit in a retailer's waiting room and it does not complete a purchase. Detection is the whole of the current build.
+- It will not solve a CAPTCHA, sign in for you, or answer a 3-D Secure prompt. Any of those stops the run and waits for you.
+- It will not empty your cart. If the cart holds another item, the order stops rather than deleting it.
+- It will not buy from a marketplace seller, above your ceiling, or more than five units, and it will not work around a purchase limit.
 
 ## Requirements
 
@@ -62,6 +64,39 @@ Against the live pages on 2026-12-04, five watches:
 - Per observation: p50 218ms, p95 671ms.
 
 Best Buy answers a buy-box check in about 170ms. Pokemon Center is held to one request every 25 seconds because it answers repeated calls with a DataDome challenge that also blocks navigation.
+
+## Holding a place in a queue
+
+Pokemon Center puts a drop behind a waiting room, and a reload forfeits the place. The hold command keeps one page open and reads it without navigating:
+
+```sh
+npm run hold -- pc-upc-day
+```
+
+It prints each position change and returns when the page admits the session. It never reloads and never opens a second session, because CloakBrowser allows one.
+
+## Buying an item
+
+An order only runs against a written intent. Create `intents/<name>.json`:
+
+```json
+{
+  "watchId": "pc-upc-day",
+  "quantity": 1,
+  "maxTotal": 195,
+  "armedUntil": "2026-12-05T00:00:00Z",
+  "completeWithoutMe": false,
+  "authorization": "I authorize this purchase"
+}
+```
+
+`npm run buy -- intents/<name>.json` refuses an intent with the wrong authorization phrase, a watch that is not in the list, a quantity outside one to five, a `maxTotal` that cannot cover the watch ceiling, or a window that has passed.
+
+The driver then re-reads the retailer and refuses a marketplace or above-ceiling offer. It adds one unit, reads the cart, and stops unless the cart holds exactly one line at the authorized amount. With `completeWithoutMe: false` it stops at the payment page. With `true` it clicks Checkout and stops at a sign-in wall rather than placing an order blind.
+
+Every step writes a full-page screenshot to `.state/orders/<watch id>/`.
+
+To keep a retailer login, run `npm run signin -- bestbuy` (or `pokemoncenter`). It opens a headed browser on the same profile and waits while you sign in; the profile keeps the session and nothing is typed for you.
 
 ## How it works
 
