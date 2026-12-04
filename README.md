@@ -125,6 +125,12 @@ Full detail is in [docs/reference.md](docs/reference.md).
 
 `products.json` holds an array of entries. Each names its `id`, `label`, `retailer`, `url`, `seller`, and `maxPrice`, plus `sku` for Best Buy or `offerId` for Pokemon Center.
 
+## Texts
+
+Set `POKE_IMESSAGE_TO` to a phone number such as `+15551234567` or an Apple ID email. The poller then texts you when a watched first-party offer transitions into `InStock`. A price change while the offer is already `InStock` does not text. A move to `OutOfStock` does not text. The first check of a URL seeds it without a text.
+
+Set `POKE_IMESSAGE_LEADS=1` to also text each new drop lead. A lead text reads `LEAD <keyword>  <first 160 characters>  <url>`. Lead texts are off by default, even when `POKE_IMESSAGE_TO` is set.
+
 ## Tests
 
 ```sh

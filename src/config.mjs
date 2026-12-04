@@ -54,6 +54,7 @@ export function readConfig(env = process.env) {
     tickMs: readInteger(env, 'POKE_TICK_MS', 2000, 500, 60_000),
     macNotify: readBoolean(env, 'POKE_MAC_NOTIFY', process.platform === 'darwin'),
     imessageTo: readString(env, 'POKE_IMESSAGE_TO'),
+    imessageLeads: readBoolean(env, 'POKE_IMESSAGE_LEADS', false),
     statePath: readString(env, 'POKE_STATE_PATH') || '.state/products.json',
     daemonPath: readString(env, 'POKE_DAEMON_PATH') || 'fetcher/daemon.py',
     pythonPath: readString(env, 'CLOAKBROWSER_PYTHON') || DEFAULT_PYTHON,

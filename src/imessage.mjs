@@ -1,10 +1,14 @@
 import { execFile } from 'node:child_process';
 import { isBuyable } from './product.mjs';
-import { oneLine } from './text.mjs';
+import { oneLine, preview } from './text.mjs';
 
 export function formatLiveText({ next }) {
   const price = next.price == null ? 'price unknown' : `$${next.price}`;
   return `LIVE ${oneLine(next.label ?? next.id)}  ${price}  ${oneLine(next.url ?? '')}`;
+}
+
+export function formatLeadText({ keyword, post }) {
+  return `LEAD ${oneLine(keyword)}  ${preview(post.text)}  ${oneLine(post.url)}`;
 }
 
 // Text is untrusted, so it travels as argv and never touches a shell.
@@ -44,5 +48,13 @@ export function makeLiveTexter({ to, log = console.log, send = sendText } = {}) 
     const { previous, next } = change;
     if (!isBuyable(next) || isBuyable(previous)) return;
     send({ to, text: formatLiveText(change), log });
+  };
+}
+
+export function makeLeadTexter({ to, enabled, log = console.log, send = sendText } = {}) {
+  if (!to || !enabled) return () => {};
+
+  return function textLead(lead) {
+    send({ to, text: formatLeadText(lead), log });
   };
 }

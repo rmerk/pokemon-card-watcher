@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatLiveText, makeLiveTexter, sendText } from '../src/imessage.mjs';
+import {
+  formatLeadText,
+  formatLiveText,
+  makeLeadTexter,
+  makeLiveTexter,
+  sendText,
+} from '../src/imessage.mjs';
 import { AVAILABILITY } from '../src/product.mjs';
 
 const URL = 'https://www.pokemoncenter.com/product/10-10448-121';
@@ -62,6 +68,59 @@ test('the live texter sends when the item appears from no prior state', () => {
   const textLive = makeLiveTexter({ to: '+15551234567', send: (args) => sent.push(args) });
   textLive({ previous: undefined, next: observation(), kind: 'live' });
   assert.equal(sent.length, 1);
+});
+
+const POST = {
+  text: 'Target restocked the 30th Celebration Ultra-Premium Collection',
+  url: 'https://nitter.tiekoetter.is/PokemonRestocks/status/1990000000000000002#m',
+};
+
+test('formatLeadText prints LEAD, the keyword, the 160-character preview, and the url', () => {
+  const post = { ...POST, text: 'x'.repeat(200) };
+
+  assert.equal(
+    formatLeadText({ keyword: 'target', post }),
+    `LEAD target  ${'x'.repeat(160)}  ${POST.url}`,
+  );
+});
+
+test('formatLeadText keeps a keyword or post text with a newline on one line', () => {
+  const lead = { keyword: 'tar\nget', post: { ...POST, text: 'Line one\nline two' } };
+
+  assert.equal(formatLeadText(lead), `LEAD tar get  Line one line two  ${POST.url}`);
+});
+
+test('the lead texter sends when enabled and the handle is set', () => {
+  const sent = [];
+  const textLead = makeLeadTexter({
+    to: '+15551234567',
+    enabled: true,
+    log: () => {},
+    send: (args) => sent.push(args),
+  });
+
+  textLead({ keyword: 'walmart', post: POST });
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, '+15551234567');
+  assert.equal(sent[0].text, `LEAD walmart  ${POST.text}  ${POST.url}`);
+});
+
+test('the lead texter is a no-op when disabled or the handle is empty', () => {
+  const cases = [
+    { to: '+15551234567', enabled: false },
+    { to: '', enabled: true },
+    { to: undefined, enabled: true },
+  ];
+
+  for (const { to, enabled } of cases) {
+    const sent = [];
+    const textLead = makeLeadTexter({ to, enabled, log: () => {}, send: (args) => sent.push(args) });
+
+    textLead({ keyword: 'target', post: POST });
+
+    assert.deepEqual(sent, []);
+  }
 });
 
 test('the live texter stays quiet when the offer was already buyable', () => {
