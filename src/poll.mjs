@@ -2,7 +2,7 @@ import { access, readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { readConfig } from './config.mjs';
 import { startDaemon } from './daemon-client.mjs';
-import { makeLiveTexter } from './imessage.mjs';
+import { makeLeadTexter, makeLiveTexter } from './imessage.mjs';
 import { parseLeadPosts, runLeadFeed } from './leads.mjs';
 import { makeLeadNotifier, makeNotifier } from './notify.mjs';
 import { AVAILABILITY, isBlind, parseObservation, transition } from './product.mjs';
@@ -225,6 +225,7 @@ export async function main() {
   const notifyChange = makeNotifier({ macNotify: config.macNotify });
   const textLive = makeLiveTexter({ to: config.imessageTo });
   const notifyLead = makeLeadNotifier({ macNotify: config.macNotify });
+  const textLead = makeLeadTexter({ to: config.imessageTo, enabled: config.imessageLeads });
 
   console.log(
     `Watching ${watches.length} entries every ${config.tickMs}ms (state ${config.statePath})`,
@@ -243,7 +244,10 @@ export async function main() {
         lastLeadAt = Date.now();
         await runLeadFeed({
           fetchPosts: async () => parseLeadPosts({ ok: true, posts: await daemon.leads(config.leadsUrl) }),
-          notifier: notifyLead,
+          notifier: async (lead) => {
+            await notifyLead(lead);
+            textLead(lead);
+          },
           statePath: config.leadsStatePath,
           keywords: config.leadsKeywords,
           notified: leadNotified,

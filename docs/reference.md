@@ -162,7 +162,48 @@ The product state file holds one observation per watch id:
 
 A state file from an older layout is reseeded silently. A state file that is not JSON is a hard error. The file is written only when an observation changed, so a steady state does not rewrite it every tick.
 
-The lead state file holds the most recent post ids, newest first, capped at 500. A missing or invalid lead state seeds the feed silently from the current timeline.
+## Lead state file
+
+`POKE_LEADS_STATE_PATH` holds the lead state as JSON:
+
+```json
+{
+  "seen": [
+    "1990000000000000002",
+    "1990000000000000001"
+  ]
+}
+```
+
+`seen` holds the most recent post ids, newest first, capped at 500. The feed saves it after every successful fetch. A save writes `<state>.<pid>.<uuid>.tmp` and renames it into place. A fetch failure leaves the file untouched. A missing or invalid state file seeds the feed silently from the current timeline, so no old post notifies. A valid state file with an empty `seen` list is not a seed: every matching post in it notifies.
+
+## Lead notification
+
+Each new matching post prints one line and, on macOS, shows a notification titled `Pokemon drop lead`.
+
+```
+2026-12-03 14:12:03  lead  target  Target restocked the 30th UPC  https://nitter.tiekoetter.is/PokemonRestocks/status/1990000000000000002#m
+```
+
+The line holds the local check time, `lead`, the matched keyword, the first 160 characters of the post text, and the post URL. A post that matches more than one keyword uses the first keyword in `POKE_LEADS_KEYWORDS` order. The first run seeds without notifying and logs the matching count and the newest matching post.
+
+## Text notification
+
+`POKE_IMESSAGE_TO` enables texts through the macOS Messages app. A text fires only when a check moves a first-party offer into `InStock` and the previous check's offer was not `InStock`.
+
+```
+LIVE 30th UPC Day Or Night (Best Buy)  $49.99  https://www.bestbuy.com/product/...
+```
+
+The text holds `LIVE`, the entry label, the price, and the URL. A null price reads `price unknown`. macOS may ask for Automation permission to control Messages on the first send. A failed send logs `iMessage send failed: <message>` and is not retried. The channel is off until `POKE_IMESSAGE_TO` is set.
+
+With `POKE_IMESSAGE_LEADS=1`, each new drop lead also texts:
+
+```
+LEAD target  Target restocked the 30th UPC  https://nitter.tiekoetter.is/PokemonRestocks/status/1990000000000000002#m
+```
+
+The lead text holds `LEAD`, the matched keyword, the first 160 characters of the post text, and the post URL. Lead texts are off by default.
 
 ## Environment variables
 
@@ -172,6 +213,7 @@ The lead state file holds the most recent post ids, newest first, capped at 500.
 | `POKE_TICK_MS` | `2000` | Milliseconds between checks. Integer 500 to 60000. |
 | `POKE_MAC_NOTIFY` | `1` on macOS, `0` elsewhere | `0` skips the notification and still prints the line. |
 | `POKE_IMESSAGE_TO` | empty | Phone number or Apple ID email. Empty disables texts. |
+| `POKE_IMESSAGE_LEADS` | `0` | `1` also texts each new drop lead. |
 | `POKE_STATE_PATH` | `.state/products.json` | Product state file. |
 | `POKE_DAEMON_PATH` | `fetcher/daemon.py` | The browser daemon. |
 | `CLOAKBROWSER_PYTHON` | `~/.local/share/uv/tools/cloakbrowser/bin/python` | Interpreter with CloakBrowser installed. |

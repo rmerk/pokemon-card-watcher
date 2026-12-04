@@ -12,6 +12,7 @@ test('readConfig returns the documented defaults', () => {
     tickMs: 2000,
     macNotify: process.platform === 'darwin',
     imessageTo: '',
+    imessageLeads: false,
     statePath: '.state/products.json',
     daemonPath: 'fetcher/daemon.py',
     pythonPath: DEFAULT_PYTHON,
@@ -33,6 +34,7 @@ test('readConfig reads every setting from the environment', () => {
     POKE_TICK_MS: '1500',
     POKE_MAC_NOTIFY: '0',
     POKE_IMESSAGE_TO: '+15551234567',
+    POKE_IMESSAGE_LEADS: '1',
     POKE_STATE_PATH: 's.json',
     POKE_DAEMON_PATH: 'd.py',
     CLOAKBROWSER_PYTHON: '/usr/bin/python3',
@@ -51,6 +53,7 @@ test('readConfig reads every setting from the environment', () => {
   assert.equal(config.tickMs, 1500);
   assert.equal(config.macNotify, false);
   assert.equal(config.imessageTo, '+15551234567');
+  assert.equal(config.imessageLeads, true);
   assert.equal(config.statePath, 's.json');
   assert.equal(config.daemonPath, 'd.py');
   assert.equal(config.pythonPath, '/usr/bin/python3');
