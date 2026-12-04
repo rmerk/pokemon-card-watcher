@@ -182,7 +182,7 @@ function mergeMemory(path, disk) {
   return merged;
 }
 
-async function loadState(path, log) {
+async function loadState(path) {
   let text;
   try {
     text = await readFile(path, 'utf8');
@@ -194,13 +194,17 @@ async function loadState(path, log) {
   let value;
   try {
     value = JSON.parse(text);
-  } catch {
-    log(`Search state ${path} is not valid JSON. Seeding it from this check.`);
-    return mergeMemory(path, {});
+  } catch (err) {
+    throw new Error(
+      `Search state ${path} is not valid JSON: ${err.message}. ` +
+        'Fix or delete it; it was not overwritten.',
+    );
   }
   if (!isStateFile(value)) {
-    log(`Search state ${path} does not hold search state. Seeding it from this check.`);
-    return mergeMemory(path, {});
+    throw new Error(
+      `Search state ${path} does not hold search state. ` +
+        'Fix or delete it; it was not overwritten.',
+    );
   }
   return mergeMemory(path, value.searches);
 }
@@ -217,7 +221,7 @@ export async function runSearchFeed({
   log = console.log,
   now = () => new Date(),
 }) {
-  const state = await loadState(statePath, log);
+  const state = await loadState(statePath);
   let failed = false;
 
   for (const entry of searches) {
