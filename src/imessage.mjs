@@ -11,6 +11,11 @@ export function formatLeadText({ keyword, post }) {
   return `LEAD ${oneLine(keyword)}  ${preview(post.text)}  ${oneLine(post.url)}`;
 }
 
+export function formatSearchText({ entry, product }) {
+  const price = product.price == null ? 'price unknown' : `$${product.price}`;
+  return `FOUND ${oneLine(entry.label)}  ${price}  ${oneLine(product.title)}  ${oneLine(product.url)}`;
+}
+
 // Text is untrusted, so it travels as argv and never touches a shell.
 // The -- stops osascript from reading the text as options.
 export function sendText({ to, text, log = console.log, exec = execFile }) {
@@ -56,5 +61,13 @@ export function makeLeadTexter({ to, enabled, log = console.log, send = sendText
 
   return function textLead(lead) {
     send({ to, text: formatLeadText(lead), log });
+  };
+}
+
+export function makeSearchTexter({ to, log = console.log, send = sendText } = {}) {
+  if (!to) return () => {};
+
+  return function textSearch(match) {
+    send({ to, text: formatSearchText(match), log });
   };
 }

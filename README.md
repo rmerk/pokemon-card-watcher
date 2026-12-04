@@ -2,6 +2,8 @@
 
 Watch retailer product pages and tell you the moment a first-party seller will sell you the item at or below your price ceiling. Marketplace sellers never notify.
 
+A second feed reads @PokemonRestocks through a Nitter mirror for drop leads, and a third watches retailer search pages for a matching product that has no product page yet.
+
 One long-lived browser holds a warm page per watch and reads each retailer's own availability endpoint, so a check costs a fraction of a second instead of a browser launch. The default watch list covers the 30th Celebration Ultra-Premium Collection at Pokemon Center and four Best Buy listings, plus the Elite Trainer Box.
 
 ## What it actually buys you
@@ -20,10 +22,22 @@ An item counts as buyable only when the retailer offers online checkout, the off
 - It will not empty your cart. If the cart holds another item, the order stops rather than deleting it.
 - It will not buy from a marketplace seller, above your ceiling, or more than five units, and it will not work around a purchase limit.
 
+### Search feed
+
+Some products appear on a retailer's search page before they have a product page of their own. `searches.json` holds search pages to watch. Each entry names the page, one or more keywords, and an optional price ceiling. A product matches when every keyword is a substring of its title, ignoring case, and its price is at or below the ceiling. A product with no price never matches when a ceiling is set.
+
+The daemon opens the page in the same browser as the watches and reads every product card it can find. It keys cards by product URL, takes the title from the card link, and takes the first price on the card. A loaded page with no cards returns an empty list, so a quiet search is not an error. A page with no title or fewer than 10,000 characters of HTML is a bot challenge, and the check fails.
+
+The feed runs on its own interval, 300 seconds by default, after the product entries and before the lead feed. It seeds each search silently on its first run. Later runs notify each product URL that was not in the previous result set. A product that drops out of the results is forgotten without a notification. A change to an entry's `keywords` or `maxPrice` re-seeds it silently.
+
+The default `searches.json` watches the Costco search page for `pokemon 30th celebration` and matches titles that contain `30th` at or below $179.99. A $349.97 puzzle and a $179.99 Nintendo gift card that the page returned on 2026-12-03 do not match.
+
 ## Requirements
 
 - Node 22.9 or newer.
 - CloakBrowser installed with uv. The default interpreter is `~/.local/share/uv/tools/cloakbrowser/bin/python`. Set `CLOAKBROWSER_PYTHON` if yours lives elsewhere.
+- Network access to the Nitter mirror. The default is `https://nitter.tiekoetter.is/PokemonRestocks`.
+- Network access to the retailer search pages in `searches.json`. The default watches Costco.
 - macOS for notifications and texts. On other systems the poller prints the same line and skips both.
 
 ## Run it
@@ -40,7 +54,7 @@ An item counts as buyable only when the retailer offers online checkout, the off
    npm run once
    ```
 
-   The first check of each watch seeds its record and sends no notification. If every check fails, `npm run once` exits nonzero.
+   The first check of each watch seeds its record and sends no notification. The first run also seeds the lead feed and each search entry, so old posts and products already on the page do not notify. If every check fails, `npm run once` exits nonzero.
 
 3. Start the poller.
 
@@ -48,7 +62,7 @@ An item counts as buyable only when the retailer offers online checkout, the off
    npm run poll
    ```
 
-   It checks every watch every `POKE_TICK_MS` milliseconds, two seconds by default. A change prints one line:
+   It checks every watch every `POKE_TICK_MS` milliseconds, two seconds by default. The search feed runs every `POKE_SEARCHES_INTERVAL_SEC` seconds and the lead feed every `POKE_LEADS_INTERVAL_SEC` seconds. A change prints one line and shows a macOS notification:
 
 ```
 2026-12-04 11:58:50  LIVE  30th UPC Day (Pokemon Center)  $179.99  IN_STOCK  _availability.state=AVAILABLE  https://www.pokemoncenter.com/product/10-10448-121
@@ -117,7 +131,7 @@ To prove the last step without a card or a real order, `npm run prove` drives th
 
 Each retailer has an adapter. Best Buy reads `buttonStates[0].buttonState` from its fulfillment gateway. Pokemon Center reads `_availability[0].state` from its offer status endpoint. Both calls run from inside the page so they carry the session's cookies and fingerprint.
 
-The daemon also reads the @PokemonRestocks timeline through a Nitter mirror for drop leads, in the same browser, because CloakBrowser allows one session.
+The daemon also reads the @PokemonRestocks timeline through a Nitter mirror for drop leads, and the search pages in `searches.json` for new products, in the same browser, because CloakBrowser allows one session.
 
 Full detail is in [docs/reference.md](docs/reference.md).
 
@@ -131,6 +145,21 @@ Set `POKE_IMESSAGE_TO` to a phone number such as `+15551234567` or an Apple ID e
 
 Set `POKE_IMESSAGE_LEADS=1` to also text each new drop lead. A lead text reads `LEAD <keyword>  <first 160 characters>  <url>`. Lead texts are off by default, even when `POKE_IMESSAGE_TO` is set.
 
+Each new search match also texts, as `FOUND <label>  <price>  <title>  <url>`. A null price reads `price unknown`.
+
+The channel is off until `POKE_IMESSAGE_TO` is set. Sends run through the macOS Messages app with `osascript`, so macOS may ask for Automation permission on the first send. A failed send logs `iMessage send failed: <message>` and is not retried.
+
+## The search list
+
+`searches.json` holds search pages to watch. Each entry names the page, one or more keywords, and an optional price ceiling. A product matches when every keyword is a substring of its title, ignoring case, and its price is at or below the ceiling. A product with no price never matches when a ceiling is set. A missing file is an empty list.
+
+A new match prints one line and shows a notification titled `Pokemon product found`:
+
+```
+2026-12-04 18:02:11  found  Costco 30th Celebration  $179.99  Pokemon TCG 30th Celebration Ultra-Premium Collection  https://www.costco.com/pokemon-tcg-30th-celebration.product.100123.html
+```
+
+The line shows the check time, the word `found`, the entry label, the price, the product title, and the product URL. A null price reads `price unknown`.
 ## Tests
 
 ```sh

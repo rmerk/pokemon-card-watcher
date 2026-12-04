@@ -254,3 +254,102 @@ test('state is only written when something changed', async (t) => {
 
   assert.equal(await readFile(statePath, 'utf8'), first);
 });
+
+test('the search check runs on its own interval, not every product cycle', async (t) => {
+  const statePath = await tempState(t);
+  let clock = 0;
+  const productChecks = [];
+  const searchChecks = [];
+
+  await runPoller({
+    watchlist: [WATCH],
+    observe: async () => {
+      productChecks.push(clock);
+      return observation();
+    },
+    notifier: async () => {},
+    statePath,
+    tickMs: 10_000,
+    searchIntervalMs: 60_000,
+    searchCheck: async () => {
+      searchChecks.push(clock);
+    },
+    iterations: 7,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+    log: () => {},
+  });
+
+  assert.deepEqual(productChecks, [0, 10_000, 20_000, 30_000, 40_000, 50_000, 60_000]);
+  assert.deepEqual(searchChecks, [0, 60_000]);
+});
+
+test('a failing search check logs and does not stop the product or lead checks', async (t) => {
+  const statePath = await tempState(t);
+  let clock = 0;
+  let leadChecks = 0;
+  const productChecks = [];
+  const logs = [];
+
+  await runPoller({
+    watchlist: [WATCH],
+    observe: async () => {
+      productChecks.push(clock);
+      return observation();
+    },
+    notifier: async () => {},
+    statePath,
+    tickMs: 10_000,
+    searchIntervalMs: 10_000,
+    searchCheck: async () => {
+      throw new Error('Costco blocked the search page');
+    },
+    leadCheck: async () => {
+      leadChecks += 1;
+    },
+    iterations: 3,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+    log: (line) => logs.push(line),
+  });
+
+  assert.equal(productChecks.length, 3);
+  assert.equal(leadChecks, 3);
+  assert.ok(
+    logs.some((line) => line.includes('search check failed: Costco blocked the search page')),
+    logs.join('\n'),
+  );
+});
+
+test('the search check runs after the product entries and before the lead check', async (t) => {
+  const statePath = await tempState(t);
+  const order = [];
+
+  await runPoller({
+    watchlist: [WATCH],
+    observe: async () => {
+      order.push('product');
+      return observation();
+    },
+    notifier: async () => {},
+    statePath,
+    tickMs: 10_000,
+    searchIntervalMs: 10_000,
+    searchCheck: async () => {
+      order.push('search');
+    },
+    leadCheck: async () => {
+      order.push('lead');
+    },
+    iterations: 1,
+    now: () => 0,
+    sleep: async () => {},
+    log: () => {},
+  });
+
+  assert.deepEqual(order, ['product', 'search', 'lead']);
+});

@@ -3,8 +3,10 @@ import test from 'node:test';
 import {
   formatLeadText,
   formatLiveText,
+  formatSearchText,
   makeLeadTexter,
   makeLiveTexter,
+  makeSearchTexter,
   sendText,
 } from '../src/imessage.mjs';
 import { AVAILABILITY } from '../src/product.mjs';
@@ -128,6 +130,51 @@ test('the live texter stays quiet when the offer was already buyable', () => {
   const textLive = makeLiveTexter({ to: '+15551234567', send: (args) => sent.push(args) });
   textLive({ previous: observation(), next: observation({ price: 179.99 }), kind: 'live' });
   assert.equal(sent.length, 0);
+});
+
+const SEARCH_ENTRY = { label: 'Costco 30th Celebration' };
+const SEARCH_PRODUCT = {
+  title: 'Pokemon TCG 30th Celebration Ultra-Premium Collection',
+  price: 179.99,
+  url: 'https://www.costco.com/pokemon-tcg-30th-celebration.product.100123.html',
+};
+
+test('formatSearchText prints FOUND, the label, the price, the title, and the url', () => {
+  assert.equal(
+    formatSearchText({ entry: SEARCH_ENTRY, product: SEARCH_PRODUCT }),
+    `FOUND Costco 30th Celebration  $179.99  ${SEARCH_PRODUCT.title}  ${SEARCH_PRODUCT.url}`,
+  );
+});
+
+test('formatSearchText prints price unknown when the product has no price', () => {
+  assert.equal(
+    formatSearchText({ entry: SEARCH_ENTRY, product: { ...SEARCH_PRODUCT, price: null } }),
+    `FOUND Costco 30th Celebration  price unknown  ${SEARCH_PRODUCT.title}  ${SEARCH_PRODUCT.url}`,
+  );
+});
+
+test('the search texter sends when the handle is set and is a no-op without one', () => {
+  const sent = [];
+  const textSearch = makeSearchTexter({
+    to: '+15551234567',
+    log: () => {},
+    send: (args) => sent.push(args),
+  });
+
+  textSearch({ entry: SEARCH_ENTRY, product: SEARCH_PRODUCT });
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, '+15551234567');
+  assert.equal(sent[0].text, formatSearchText({ entry: SEARCH_ENTRY, product: SEARCH_PRODUCT }));
+
+  for (const to of ['', undefined]) {
+    const quiet = [];
+    const noop = makeSearchTexter({ to, log: () => {}, send: (args) => quiet.push(args) });
+
+    noop({ entry: SEARCH_ENTRY, product: SEARCH_PRODUCT });
+
+    assert.deepEqual(quiet, []);
+  }
 });
 
 test('the live texter stays quiet for a non-buyable state', () => {

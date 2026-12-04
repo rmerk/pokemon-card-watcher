@@ -19,6 +19,7 @@ a retailer that answers with a bot challenge.
 """
 
 import json
+import math
 import os
 import re
 import signal
@@ -84,6 +85,61 @@ PC_STATES = {
 
 MAX_POSTS = 30
 STATUS_HREF = re.compile(r"/status/(\d+)")
+
+SEARCH_WAIT_MS = 7_000
+MIN_SEARCH_HTML = 10_000
+
+# Costco product links carry /p/, .product., or productId=. The card text holds
+# the first price on the card, and the anchor text is the product title. When
+# the anchor has no text, the title is the card text before "Online Price".
+SEARCH_EXTRACT_JS = """() => {
+    const out = [];
+    const anchors = [...document.querySelectorAll('a[href]')].filter(a =>
+        /\\/p\\/|\\.product\\.|productId=/.test(a.getAttribute('href') || ''));
+    for (const a of anchors) {
+        const box = a.closest('div, li, article') || a;
+        const text = (box.innerText || a.innerText || '').replace(/\\s+/g, ' ').trim();
+        const price = (text.match(/\\$\\d[\\d,]*\\.\\d{2}/) || [null])[0];
+        const anchorText = (a.innerText || '').replace(/\\s+/g, ' ').trim();
+        const title = anchorText || text.split(/Online Price/i)[0].trim();
+        out.push({ title, price, url: a.href });
+    }
+    const seen = new Set();
+    return out.filter(card => {
+        if (!card.url || seen.has(card.url)) return false;
+        seen.add(card.url);
+        return true;
+    });
+}"""
+
+
+def normalize_price(text):
+    if not isinstance(text, str):
+        return None
+    try:
+        price = float(text.replace("$", "").replace(",", ""))
+    except ValueError:
+        return None
+    return price if math.isfinite(price) else None
+
+
+def read_search_products(page):
+    products = []
+    for card in page.evaluate(SEARCH_EXTRACT_JS):
+        if not isinstance(card, dict):
+            continue
+        product_url = card.get("url")
+        if not isinstance(product_url, str) or product_url == "":
+            continue
+        title = card.get("title")
+        products.append(
+            {
+                "title": title if isinstance(title, str) else "",
+                "price": normalize_price(card.get("price")),
+                "url": product_url,
+            }
+        )
+    return products
 
 
 def wait_for_timeline(page, timeout_ms=30_000, interval_ms=500):
@@ -516,6 +572,7 @@ class Daemon:
         self.jsonld_cache = {}
         self.adapters = {}
         self.lead_page = None
+        self.search_pages = {}
         self.holds = {}
 
     # --- browser lifecycle -------------------------------------------------
@@ -549,6 +606,7 @@ class Daemon:
                 self.pages.clear()
                 self.holds.clear()
                 self.lead_page = None
+                self.search_pages.clear()
 
     def restart(self):
         log("restarting browser")
@@ -671,6 +729,20 @@ class Daemon:
         if not posts:
             raise ValueError("No timeline item had a status link")
         return posts
+
+    def read_search(self, url):
+        """Read the product cards from a search page in the watches' browser."""
+        self.start()
+        page = self.search_pages.get(url)
+        if page is None or page.is_closed():
+            page = self.context.new_page()
+            self.search_pages[url] = page
+        page.goto(url, wait_until="domcontentloaded", timeout=45_000)
+        page.wait_for_timeout(SEARCH_WAIT_MS)
+        title = (page.title() or "").strip()
+        if title == "" or len(page.content()) < MIN_SEARCH_HTML:
+            raise ValueError("search page did not load")
+        return read_search_products(page)
 
     # --- holds -------------------------------------------------------------
 
@@ -1004,6 +1076,8 @@ class Daemon:
             return {"ok": True, "observation": self.observe(watch)}
         if op == "leads":
             return {"ok": True, "posts": self.read_leads(request["url"])}
+        if op == "search":
+            return {"ok": True, "products": self.read_search(request["url"])}
         if op == "hold:start":
             return {"ok": True, "signals": self.hold_start(request["holdId"], request["url"])}
         if op == "hold:poll":
