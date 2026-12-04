@@ -128,10 +128,11 @@ Fixed in this branch:
 - The F2 repro inherited `POKE_SEARCHES_ENABLED` from the shell. It now sets it
   explicitly, so the repro is reproducible from any shell.
 
-Reported, not fixed:
+Fixed in the D4 follow-up (2026-12-04):
 
-- The search feed still notifies before it saves, so a failed search-state save
-  duplicates a `found` alert across processes. This is the same class as F4 but
-  pre-existing and outside the product-state scope. Fixing it changes the search
-  notification tradeoff (a failed notification would lose the alert instead of
-  retrying), so it is left as a follow-up.
+- The search feed notified before it saved, so a failed search-state save
+  duplicated a `found` alert across processes. The record is now saved before
+  the alert: a failed save logs, keeps the previous record, and retries next
+  interval; a notification failure after a successful save is logged and not
+  retried, so the alert is lost rather than duplicated.
+  `test/repro/d4-search-save-order.test.mjs` covers the cross-process case.
