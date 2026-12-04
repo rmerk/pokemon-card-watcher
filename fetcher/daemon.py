@@ -345,13 +345,16 @@ class PokemonCenterAdapter(Adapter):
         """
         try:
             page.reload(wait_until="domcontentloaded", timeout=45_000)
+        except Exception as err:  # noqa: BLE001 - a failed reload is one observation
+            return CHALLENGE, None, f"http {status} on product status, reload failed: {err}"
+        try:
             page.wait_for_function(
                 """() => /add to cart|add to bag|sold out|out of stock|unavailable|coming soon/i
                     .test(document.body ? document.body.innerText : '')""",
                 timeout=8000,
             )
-        except Exception as err:  # noqa: BLE001 - a failed reload is one observation
-            return CHALLENGE, None, f"http {status} on product status, reload failed: {err}"
+        except Exception:
+            pass  # read whatever the page shows; a slow label is not a failure
         if is_challenge_page(page):
             return CHALLENGE, None, f"http {status} on product status, challenge on reload"
         try:
@@ -592,7 +595,10 @@ class Daemon:
         # wait up to CHALLENGE_BACKOFF_MAX, and one clean read resets it.
         if availability == CHALLENGE:
             self.backoff[watch["id"]] = min(backoff * 2, CHALLENGE_BACKOFF_MAX)
-            log(f"{watch['id']}: challenged, next check in {interval * 2:.0f}s")
+            log(
+                f"{watch['id']}: challenged ({evidence}), "
+                f"next check in {interval * 2:.0f}s"
+            )
         elif availability not in (ERROR, UNKNOWN):
             self.backoff.pop(watch["id"], None)
 
