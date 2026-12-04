@@ -383,6 +383,70 @@ test('a failing search check logs and does not stop the product or lead checks',
   );
 });
 
+test('a failed search check is reported in the run summary', async (t) => {
+  const statePath = await tempState(t);
+
+  const summary = await runPoller({
+    watchlist: [WATCH],
+    observe: async () => observation(),
+    notifier: async () => {},
+    statePath,
+    tickMs: 1,
+    searchIntervalMs: 0,
+    searchCheck: async () => {
+      throw new Error('Costco blocked the search page');
+    },
+    iterations: 1,
+    sleep: async () => {},
+    now: () => 0,
+    log: () => {},
+  });
+
+  assert.equal(summary.feedFailed, true);
+});
+
+test('a failed lead check is reported in the run summary', async (t) => {
+  const statePath = await tempState(t);
+
+  const summary = await runPoller({
+    watchlist: [WATCH],
+    observe: async () => observation(),
+    notifier: async () => {},
+    statePath,
+    tickMs: 1,
+    leadCheck: async () => {
+      throw new Error('nitter is down');
+    },
+    iterations: 1,
+    sleep: async () => {},
+    now: () => 0,
+    log: () => {},
+  });
+
+  assert.equal(summary.feedFailed, true);
+});
+
+test('a clean run reports no feed failure', async (t) => {
+  const statePath = await tempState(t);
+
+  const summary = await runPoller({
+    watchlist: [WATCH],
+    observe: async () => observation(),
+    notifier: async () => {},
+    statePath,
+    tickMs: 1,
+    searchIntervalMs: 0,
+    searchCheck: async () => {},
+    leadCheck: async () => {},
+    iterations: 1,
+    sleep: async () => {},
+    now: () => 0,
+    log: () => {},
+  });
+
+  assert.equal(summary.feedFailed, false);
+});
+
 test('the search check runs after the product entries and before the lead check', async (t) => {
   const statePath = await tempState(t);
   const order = [];

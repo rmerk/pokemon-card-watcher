@@ -352,27 +352,27 @@ test('a blank search render keeps the previous matches and does not re-notify', 
   );
 });
 
-test('a failed search fetch logs and leaves that entry record untouched', async (t) => {
+test('a failed search fetch logs, leaves the record, and does not notify', async (t) => {
   const statePath = await tempStatePath(t);
   const before = JSON.stringify({ searches: { [SEARCH_URL]: record([UPC]) } }, null, 2) + '\n';
   await writeFile(statePath, before);
   const logs = [];
+  const notified = [];
 
   await runSearchFeed({
     searches: [SEARCH],
     fetchProducts: async () => {
-      throw new Error('Costco blocked the request');
+      throw new Error('search page reports no match');
     },
-    notifier: () => {
-      throw new Error('a failed fetch must not notify');
-    },
+    notifier: (match) => notified.push(match),
     statePath,
     log: (line) => logs.push(line),
     now: () => CHECKED_AT,
   });
 
   assert.equal(await readFile(statePath, 'utf8'), before);
-  assert.ok(logs.some((line) => line.includes('Costco blocked the request')), logs.join('\n'));
+  assert.deepEqual(notified, []);
+  assert.ok(logs.some((line) => line.includes('search page reports no match')), logs.join('\n'));
 });
 
 test('one failed search entry leaves its record alone while the other entry saves', async (t) => {

@@ -49,6 +49,12 @@ class FakePage:
     def content(self):
         return self.html
 
+    def title(self):
+        return self.server.get("title", "Costco")
+
+    def wait_for_timeout(self, ms):
+        pass
+
     def evaluate(self, js, *args):
         return False
 
@@ -239,6 +245,25 @@ class OfferPriceTest(unittest.TestCase):
     def test_rejects_placeholders_and_non_numbers(self):
         for value in [None, 0, -1, "", "$", "free", True, float("nan"), float("inf")]:
             self.assertIsNone(daemon.offer_price(value), value)
+
+
+class CostcoSearchTest(unittest.TestCase):
+    def test_a_no_match_page_is_a_failed_search_not_an_empty_result(self):
+        html = (
+            "<html><head><title>Costco</title></head><body>"
+            + ("search results " * 1000)
+            + "We're sorry. We were not able to find a match."
+            + '<a href="/p/100123.product.html">Pokemon TCG 30th Celebration</a>'
+            + "</body></html>"
+        )
+        page = FakePage({"html": html})
+        watcher = daemon.Daemon(headless=True)
+        watcher.start = lambda: None
+        watcher.context = FakeContext(page)
+        watcher.search_pages = {}
+
+        with self.assertRaisesRegex(ValueError, "no match"):
+            watcher.read_search("https://www.costco.com/s?keyword=pokemon+30th+celebration")
 
 
 class ChallengeHtmlTest(unittest.TestCase):
