@@ -14,6 +14,8 @@
     "hold": "node --env-file-if-exists=.env src/hold-cli.mjs",
     "signin": "node --env-file-if-exists=.env src/signin.mjs",
     "buy": "node --env-file-if-exists=.env src/buy.mjs",
+    "prove": "${CLOAKBROWSER_PYTHON:-$HOME/.local/share/uv/tools/cloakbrowser/bin/python} -I fetcher/prove_checkout.py",
+    "prove:guard": "${CLOAKBROWSER_PYTHON:-$HOME/.local/share/uv/tools/cloakbrowser/bin/python} -I fetcher/prove_checkout.py --incomplete",
     "test": "node --test"
   }
 }

@@ -124,8 +124,15 @@ The driver returns one status:
 | `STOPPED_CEILING` | A total exceeded `maxTotal`. Nothing was ordered. |
 | `STOPPED_DEVIATION` | The page did not do what the step needed. The detail names it. |
 | `AT_PAYMENT` | The cart is correct and the intent does not allow completing. |
-| `NEEDS_LOGIN` | Checkout wants a sign-in. Nothing was ordered. |
+| `NEEDS_LOGIN` | Checkout wants a sign-in and offered no guest path. Nothing was ordered. |
+| `NEEDS_DETAILS` | The checkout form is missing contact details or a payment method. Nothing was ordered. |
 | `COMPLETED` | A confirmation was seen after Place Order. |
+
+Best Buy's identity page offers **Continue as Guest**, and the guest checkout is a three-step wizard (contact, pickup, payment) whose payment step needs a card. The driver never types a card, so a guest session is a diagnostic, not a purchase path: it reports what the page asks for and stops with `NEEDS_DETAILS`. The purchase path is a stored login, where the account supplies the contact and payment details.
+
+Place Order is never clicked without a selected payment method, and running out of Continue steps is a shortfall, not a green light.
+
+`npm run prove` runs the whole driver against a local fixture storefront: observe, add to cart, cart check, checkout, Place Order, confirmation. It proves the last step without a card or a real order, and `npm run prove:guard` runs the same store with an incomplete checkout and asserts `NEEDS_DETAILS` and no order. The fixture adapter refuses any host but localhost.
 
 Two checks guard the cart. The add-to-cart click waits for the page to load and for the header badge to change, because the buy box is inert before the bundle hydrates and the cart page renders whatever the add request has committed. An empty cart has no badge at all, so absence counts as zero; the badge appears about 1.5 seconds after a committed add. The cart must then hold exactly one line whose line total is the offer price times the authorized quantity. A cart with another item stops the order instead of deleting it, and a doubled quantity stops it instead of buying two.
 

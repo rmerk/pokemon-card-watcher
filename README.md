@@ -16,6 +16,7 @@ An item counts as buyable only when the retailer offers online checkout, the off
 ## What it will not do
 
 - It will not solve a CAPTCHA, sign in for you, or answer a 3-D Secure prompt. Any of those stops the run and waits for you.
+- It will not type a card number. A guest checkout is a diagnostic that reports what it needs; the purchase path is a stored login.
 - It will not empty your cart. If the cart holds another item, the order stops rather than deleting it.
 - It will not buy from a marketplace seller, above your ceiling, or more than five units, and it will not work around a purchase limit.
 
@@ -100,11 +101,15 @@ Pause the watcher first, for the same reason. An order only runs against a writt
 
 `npm run buy -- intents/<name>.json` refuses an intent with the wrong authorization phrase, a watch that is not in the list, a quantity outside one to five, a `maxTotal` that cannot cover the watch ceiling, or a window that has passed.
 
-The driver then re-reads the retailer and refuses a marketplace or above-ceiling offer. It adds one unit, reads the cart, and stops unless the cart holds exactly one line at the authorized amount. With `completeWithoutMe: false` it stops at the payment page. With `true` it clicks Checkout and stops at a sign-in wall rather than placing an order blind.
+The driver then re-reads the retailer and refuses a marketplace or above-ceiling offer. It adds one unit, reads the cart, and stops unless the cart holds exactly one line at the authorized amount. With `completeWithoutMe: false` it stops at the payment page. With `true` it clicks Checkout and walks the checkout form. Place Order is never clicked without a selected payment method.
+
+Best Buy's identity page offers a guest path, but a guest checkout needs a card, and the driver never types one. It reports what the page asks for as `NEEDS_DETAILS` and stops. The purchase path is a stored login, which supplies the contact and payment details.
 
 Every step writes a full-page screenshot to `.state/orders/<watch id>/`.
 
 To keep a retailer login, run `npm run signin -- bestbuy` (or `pokemoncenter`). It opens a headed browser on the same profile and waits while you sign in; the profile keeps the session and nothing is typed for you.
+
+To prove the last step without a card or a real order, `npm run prove` drives the whole checkout against a local fixture storefront and asserts `COMPLETED`; `npm run prove:guard` asserts an incomplete checkout stops with `NEEDS_DETAILS` and places nothing.
 
 ## How it works
 

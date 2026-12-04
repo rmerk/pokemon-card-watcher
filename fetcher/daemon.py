@@ -215,6 +215,29 @@ class Adapter:
         return name, price
 
 
+class FixtureAdapter(Adapter):
+    """A local storefront for proving the checkout driver end to end.
+
+    Real purchases need a card this driver must never type, so the last step
+    is proven against a page it can own. The localhost gate keeps this from
+    ever being pointed at a retailer.
+    """
+
+    name = "fixture"
+    min_interval_s = 0.0
+
+    def observe(self, watch):
+        host = re.match(r"https?://([^/:]+)", watch["url"]).group(1)
+        if host not in ("127.0.0.1", "localhost"):
+            raise ValueError(f"the fixture retailer only serves localhost, not {host}")
+        page = self.page_for(watch)
+        name, offers = read_product(page)
+        offer = first_party_offer(offers, watch.get("seller"))
+        if offer is None or offer["price"] is None:
+            return OUT_OF_STOCK, None, "no first-party offer on the fixture page"
+        return IN_STOCK, "Add to Cart", f"fixture price={offer['price']} name={name}"
+
+
 class BestBuyAdapter(Adapter):
     """Reads the buy-box button state from Best Buy's fulfillment gateway.
 
@@ -344,12 +367,14 @@ class PokemonCenterAdapter(Adapter):
 ADAPTERS = {
     BestBuyAdapter.name: BestBuyAdapter,
     PokemonCenterAdapter.name: PokemonCenterAdapter,
+    FixtureAdapter.name: FixtureAdapter,
 }
 
 # Checkout vocabulary. The driver returns one of these and never invents one.
 COMPLETED = "COMPLETED"
 AT_PAYMENT = "AT_PAYMENT"
 NEEDS_LOGIN = "NEEDS_LOGIN"
+NEEDS_DETAILS = "NEEDS_DETAILS"
 NOT_BUYABLE = "NOT_BUYABLE"
 STOPPED_CEILING = "STOPPED_CEILING"
 STOPPED_DEVIATION = "STOPPED_DEVIATION"
@@ -358,6 +383,21 @@ REFUSED = "REFUSED"
 ADD_TO_CART_NAMES = [r"add to cart", r"add to bag"]
 PLACE_ORDER_NAMES = [r"place order", r"place your order", r"submit order"]
 CHECKOUT_NAMES = [r"checkout", r"check out", r"proceed to checkout"]
+GUEST_NAMES = [r"continue as guest", r"check out as a guest"]
+
+# What the checkout page still needs before Place Order is safe to click.
+MISSING_FIELDS_JS = """() => {
+    const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+    const missing = [];
+    for (const el of document.querySelectorAll('input, select')) {
+        if (el.type === 'hidden' || !visible(el) || el.disabled) continue;
+        const empty = !String(el.value || '').trim();
+        const required = el.required || el.getAttribute('aria-required') === 'true';
+        const contact = ['email', 'tel'].includes(el.type) || /contact/i.test(el.name || '');
+        if (empty && (required || contact)) missing.push(el.name || el.type);
+    }
+    return [...new Set(missing)];
+}"""
 
 LOGIN_MARKERS = re.compile(
     r"sign in|sign-in|log in|login|create an account|forgot password", re.IGNORECASE
@@ -697,7 +737,8 @@ class Daemon:
                 return done(STOPPED_DEVIATION, detail="could not set the quantity")
 
         # An empty cart has no badge at all, so absence is the baseline zero.
-        before = (self.cart_count(page) or "0") if watch.get("retailer") == "bestbuy" else None
+        badge = watch.get("retailer") in ("bestbuy", "fixture")
+        before = (self.cart_count(page) or "0") if badge else None
         clicked = click_text(page, ADD_TO_CART_NAMES)
         step("add_to_cart", clicked or "no add-to-cart control", page)
         if clicked is None:
@@ -771,8 +812,40 @@ class Daemon:
 
         page.wait_for_timeout(2000)
         if self.needs_login(page):
-            step("login", "the site wants a sign-in before payment", page)
-            return done(NEEDS_LOGIN)
+            clicked = click_text(page, GUEST_NAMES, timeout_ms=6000)
+            if clicked is None:
+                step("login", "the site wants a sign-in before payment", page)
+                return done(NEEDS_LOGIN)
+            page.wait_for_timeout(4000)
+            # A guest session has no saved payment, and this driver never types
+            # a card. Walk nothing, report what the page asks for, and stop.
+            detail = "guest checkout needs " + self.guest_shortfall(page)
+            step("guest", detail, page)
+            return done(NEEDS_DETAILS, detail=detail, total=total)
+
+        # A signed-in checkout is a short wizard: contact, pickup, payment.
+        # Place Order is never clicked without a selected payment method, and
+        # running out of Continue steps is a shortfall, not a green light.
+        ready = False
+        for _ in range(4):
+            form = self.read_checkout_form(page)
+            if form is None:
+                return done(STOPPED_DEVIATION, detail="could not read the checkout form")
+            if form["paid"] and form["placeOrder"]:
+                ready = True
+                break
+            if not form["next"]:
+                break
+            clicked = click_text(page, [r"continue"])
+            step("continue", clicked or "no continue control", page)
+            if clicked is None:
+                return done(STOPPED_DEVIATION, detail="no continue control")
+            page.wait_for_timeout(3000)
+
+        if not ready:
+            detail = "checkout needs " + (", ".join(form["missing"]) or "a payment method")
+            step("details", detail, page)
+            return done(NEEDS_DETAILS, detail=detail, total=total)
 
         text = page.inner_text("body")
         total = read_total(text)
@@ -791,6 +864,54 @@ class Daemon:
         if "thank you" in text or "order number" in text or "order confirmed" in text:
             return done(COMPLETED, total=total)
         return done(STOPPED_DEVIATION, total=total, detail="no confirmation after placing the order")
+
+    def guest_shortfall(self, page):
+        """What the guest checkout form still asks for, in plain words.
+
+        Locators pierce the shadow DOM the checkout renders its fields in, so
+        this reads what the customer sees rather than what a raw DOM query can
+        reach.
+        """
+        needs = []
+        try:
+            for field in page.locator('input[type="email"], input[type="tel"]').all():
+                if field.is_visible() and not (field.input_value() or "").strip():
+                    kind = field.get_attribute("type")
+                    needs.append("an email address" if kind == "email" else "a phone number")
+        except Exception:
+            pass
+        try:
+            paid = page.locator('input[type="radio"]:checked').count() > 0
+            paid = paid or bool(re.search(r"ending in\s*\d{4}", page.inner_text("body"), re.I))
+        except Exception:
+            paid = False
+        if not paid:
+            needs.append("a payment method")
+        return ", ".join(dict.fromkeys(needs)) or "details the driver does not have"
+
+    def read_checkout_form(self, page):
+        """What the checkout still needs, or None when unreadable.
+
+        The field scan is a raw DOM query, but payment and the buttons go
+        through locators because the checkout renders its fields in a shadow
+        root that querySelectorAll cannot reach.
+        """
+        try:
+            missing = page.evaluate(MISSING_FIELDS_JS)
+            paid = page.locator('input[type="radio"]:checked').count() > 0
+            paid = paid or bool(re.search(r"ending in\s*\d{4}", page.inner_text("body"), re.I))
+            place = page.get_by_role("button", name=re.compile(r"^place order$", re.I))
+            nxt = page.get_by_role("button", name=re.compile(r"^continue$", re.I))
+            return {
+                "missing": missing,
+                "paid": paid,
+                "placeOrder": place.count() > 0
+                and place.first.is_visible()
+                and place.first.is_enabled(),
+                "next": nxt.count() > 0 and nxt.first.is_visible() and nxt.first.is_enabled(),
+            }
+        except Exception:
+            return None
 
     def read_cart(self, page):
         """The cart's line count and first line total, or None when unreadable."""
