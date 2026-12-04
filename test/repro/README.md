@@ -12,6 +12,7 @@ Each file is one finding's repro. The tests run against the browser-free `stub-d
 | `f6-search-reentry.test.mjs` | search re-entry | UPC found again | silent; config resets |
 | `f7-headless-config.test.mjs` | POKE_HEADLESS | no `--headed` | `--headed` when 0 |
 | `f8-hold-protocol-docs.test.mjs` | hold docs | docs use watch/watchId | docs use holdId/url |
+| `d4-search-save-order.test.mjs` | search save ordering | 2 found across the failed run and retry | 1 found; the failed run sends none |
 
 Run one repro:
 

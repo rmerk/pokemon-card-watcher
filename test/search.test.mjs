@@ -620,10 +620,13 @@ test('a failed search-state save does not re-notify the same match', async (t) =
     });
 
   await chmod(dir, 0o500);
-  await run();
-  await chmod(dir, 0o700);
-  await run();
+  const first = await run();
+  assert.equal(first.failed, true);
+  assert.equal(notified.length, 0, 'a failed save must not notify');
 
+  await chmod(dir, 0o700);
+  const second = await run();
+  assert.equal(second.failed, false);
   assert.equal(notified.length, 1);
   assert.equal(notified[0].product.url, ETB.url);
 });

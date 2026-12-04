@@ -1,10 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { writeJsonAtomic } from './state-file.mjs';
 
-// A failed save keeps its record here so the next interval in this process
-// does not notify the same match again.
-const stateMemory = new Map();
-
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -169,27 +165,12 @@ function isStateFile(value) {
   );
 }
 
-function mergeMemory(path, disk) {
-  const memory = stateMemory.get(path);
-  const merged = { ...disk };
-  if (memory !== undefined) {
-    for (const [url, record] of Object.entries(memory)) {
-      const onDisk = merged[url];
-      if (onDisk === undefined || Date.parse(record.checkedAt) >= Date.parse(onDisk.checkedAt)) {
-        merged[url] = record;
-      }
-    }
-  }
-  stateMemory.set(path, merged);
-  return merged;
-}
-
 async function loadState(path) {
   let text;
   try {
     text = await readFile(path, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return mergeMemory(path, {});
+    if (err.code === 'ENOENT') return {};
     throw err;
   }
 
@@ -208,7 +189,7 @@ async function loadState(path) {
         'Fix or delete it; it was not overwritten.',
     );
   }
-  return mergeMemory(path, value.searches);
+  return value.searches;
 }
 
 function sameKeywords(a, b) {
@@ -256,6 +237,7 @@ export async function runSearchFeed({
     }
 
     let seen;
+    let newProducts = [];
     if (previous === undefined) {
       log(`No search state for ${entry.label}. Seeding it from this check without a notification.`);
       seen = matches.map((match) => match.url);
@@ -269,24 +251,11 @@ export async function runSearchFeed({
         ...(previous.seen ?? []),
         ...previous.matches.map((match) => match.url),
       ]);
-      let notifyFailed = false;
-      for (const product of matches) {
-        if (seenUrls.has(product.url)) continue;
-        try {
-          await notifier({ checkedAt, entry, product });
-        } catch (err) {
-          failed = true;
-          notifyFailed = true;
-          log(`search notification failed for ${entry.label}: ${err?.message ?? err}`);
-          break;
-        }
-        seenUrls.add(product.url);
-      }
-      if (notifyFailed) continue;
-      seen = [...seenUrls];
+      newProducts = matches.filter((product) => !seenUrls.has(product.url));
+      seen = [...seenUrls, ...newProducts.map((product) => product.url)];
     }
 
-    state[entry.url] = {
+    const nextRecord = {
       label: entry.label,
       checkedAt: checkedAt.toISOString(),
       keywords: entry.keywords,
@@ -294,11 +263,26 @@ export async function runSearchFeed({
       matches,
       seen,
     };
+
+    // The saved record is the gate for a found alert. Save first, then notify
+    // what the save recorded. A failed save keeps the previous record and
+    // retries next interval, so a later process cannot notify the same URL.
     try {
-      await writeJsonAtomic(statePath, { searches: state });
+      await writeJsonAtomic(statePath, { searches: { ...state, [entry.url]: nextRecord } });
     } catch (err) {
       failed = true;
       log(`Search state save failed for ${entry.label}: ${err?.message ?? err}`);
+      continue;
+    }
+    state[entry.url] = nextRecord;
+
+    for (const product of newProducts) {
+      try {
+        await notifier({ checkedAt, entry, product });
+      } catch (err) {
+        failed = true;
+        log(`search notification failed for ${entry.label}: ${err?.message ?? err}`);
+      }
     }
   }
 
