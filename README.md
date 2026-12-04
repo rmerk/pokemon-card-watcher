@@ -63,7 +63,7 @@ Against the live pages on 2026-12-04, five watches:
 - Steady state, all five watches: 346 to 889 milliseconds per pass.
 - Per observation: p50 218ms, p95 671ms.
 
-Best Buy answers a buy-box check in about 170ms. Pokemon Center is held to one request every 25 seconds because it answers repeated calls with a DataDome challenge that also blocks navigation.
+Best Buy answers a buy-box check in about 170ms. Pokemon Center is held to one request every 60 seconds, and falls back to the availability label on the page when its status endpoint is challenged.
 
 ## Holding a place in a queue
 

@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from cloakbrowser import launch_persistent_context
 
+from labels import page_availability
 from pricing import first_party_offer, read_price, read_total
 
 PROFILE = "/Users/rchoi/Developer/personal/pokemon-card-watcher/.state/profile"
@@ -48,6 +49,9 @@ UNAVAILABLE = "UNAVAILABLE"
 CHALLENGE = "CHALLENGE"
 UNKNOWN = "UNKNOWN"
 ERROR = "ERROR"
+
+# A challenged watch waits base * 2^n seconds between checks, capped here.
+CHALLENGE_BACKOFF_MAX = 16
 
 LD_JSON = re.compile(
     r'<script[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
@@ -297,7 +301,7 @@ class PokemonCenterAdapter(Adapter):
         )
         body = result["body"]
         if result["status"] != 200 or "captcha-delivery" in body:
-            return CHALLENGE, None, f"http {result['status']} on product status"
+            return self.from_page(page, result["status"])
         try:
             payload = json.loads(body)
         except json.JSONDecodeError:
@@ -308,6 +312,29 @@ class PokemonCenterAdapter(Adapter):
         state = str(availabilities[0].get("state") or "")
         availability = PC_STATES.get(state, UNKNOWN)
         return availability, state, f"_availability.state={state}"
+
+    def from_page(self, page, status):
+        """The label the page shows, for when the status endpoint is blocked.
+
+        The page is what a customer sees, so it is the honest fallback: on
+        2026-12-04 the status endpoint returned a DataDome captcha while the
+        same page rendered "UNAVAILABLE" next to the price.
+        """
+        try:
+            page.reload(wait_until="domcontentloaded", timeout=45_000)
+            page.wait_for_timeout(3000)
+        except Exception as err:  # noqa: BLE001 - a failed reload is one observation
+            return CHALLENGE, None, f"http {status} on product status, reload failed: {err}"
+        if is_challenge_page(page):
+            return CHALLENGE, None, f"http {status} on product status, challenge on reload"
+        try:
+            text = page.inner_text("body")
+        except Exception:
+            return CHALLENGE, None, f"http {status} on product status, page unreadable"
+        availability, label = page_availability(text)
+        if availability is None:
+            return CHALLENGE, None, f"http {status} on product status, no label on the page"
+        return availability, label, f"page label {label!r} (status http {status})"
 
 
 ADAPTERS = {
@@ -418,6 +445,7 @@ class Daemon:
         self.context = None
         self.pages = {}
         self.cache = {}
+        self.backoff = {}
         self.jsonld_cache = {}
         self.adapters = {}
         self.lead_page = None
@@ -475,7 +503,9 @@ class Daemon:
 
     def observe(self, watch):
         adapter = self.adapter_for(watch)
-        interval = watch.get("minIntervalSec") or adapter.min_interval_s
+        base = watch.get("minIntervalSec") or adapter.min_interval_s
+        backoff = self.backoff.get(watch["id"], 1)
+        interval = base * backoff
         cached = self.cache.get(watch["id"])
         now = time.time()
         if cached is not None and now - cached["at"] < interval:
@@ -491,6 +521,15 @@ class Daemon:
             traceback.print_exc(file=sys.stderr)
             self.pages.pop(watch["id"], None)
             availability, display, evidence = ERROR, None, str(err)
+
+        # A challenge is the retailer asking for less traffic. Retrying at the
+        # base interval keeps the block alive, so each challenge doubles the
+        # wait up to CHALLENGE_BACKOFF_MAX, and one clean read resets it.
+        if availability == CHALLENGE:
+            self.backoff[watch["id"]] = min(backoff * 2, CHALLENGE_BACKOFF_MAX)
+            log(f"{watch['id']}: challenged, next check in {interval * 2:.0f}s")
+        elif availability not in (ERROR, UNKNOWN):
+            self.backoff.pop(watch["id"], None)
 
         page = self.pages.get(watch["id"])
         name, price = (None, None)
