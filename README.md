@@ -12,7 +12,7 @@ A check reads the retailer's own buy-box or availability endpoint, not just the 
 
 - **Best Buy's Elite Trainer Box** reports `InStock` in its structured data while the buy box says `In-Store Only`. The watcher reports `IN_STORE_ONLY` and stays quiet.
 - **Best Buy's Ultra-Premium Collection pages are marketplace-only.** They show an active `Add to Cart` from resellers at $389 to $1399 against a $179.99 MSRP. The watcher reports `IN_STOCK` with no first-party price and treats that as not buyable, so it never alerts on a scalper.
-- **Costco's 2-pack Day & Night bundle** publishes its offer in Product JSON-LD with a price and an availability URL and no seller, because Costco is the seller. The watcher reads that offer directly: `OUT_OF_STOCK` at $287.99 today. The listing does not appear in Costco's search results, so it is watched as a product page.
+- **Costco's 2-pack Day & Night bundle** publishes its offer in Product JSON-LD with a price and an availability URL and no seller, because Costco is the seller. The watcher reloads the page each check and reads that offer directly: `OUT_OF_STOCK` at $287.99 today. The listing does not appear in Costco's search results, so it is watched as a product page.
 
 An item counts as buyable only when the retailer offers online checkout, the offer is first-party, and its price is known and inside the ceiling.
 
@@ -27,7 +27,7 @@ An item counts as buyable only when the retailer offers online checkout, the off
 
 Some products appear on a retailer's search page before they have a product page of their own. `searches.json` holds search pages to watch. Each entry names the page, one or more keywords, and an optional price ceiling. A product matches when every keyword is a substring of its title, ignoring case, and its price is at or below the ceiling. A product with no price never matches when a ceiling is set.
 
-The daemon opens the page in the same browser as the watches and reads every product card it can find. It keys cards by product URL, takes the title from the card link, and takes the first price on the card. A loaded page with no cards returns an empty list, so a quiet search is not an error. A page with no title or fewer than 10,000 characters of HTML is a bot challenge, and the check fails.
+The daemon opens the page in the same browser as the watches and reads every product card it can find. It keys cards by product URL, takes the title from the card link, and takes the first price on the card. A loaded page with no cards returns an empty list, and a zero-card render keeps the entry's previous matches, so a quiet search is not an error. A page with no title or fewer than 10,000 characters of HTML is a bot challenge, and the check fails.
 
 The feed runs on its own interval, 300 seconds by default, after the product entries and before the lead feed. It seeds each search silently on its first run. Later runs notify each product URL that was not in the previous result set. A product that drops out of the results is forgotten without a notification. A change to an entry's `keywords` or `maxPrice` re-seeds it silently.
 
