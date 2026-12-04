@@ -21,7 +21,10 @@ Validation errors name the file and the entry index. A duplicate id names the id
 
 ## Search entry
 
-`searches.json` holds an array of search entries. The poller loads and validates it at startup. A missing file is an empty list. Invalid JSON, a non-array, a duplicate URL, or any invalid field stops the poller before the first check.
+`searches.json` holds an array of search entries. The poller loads and validates it at startup.
+
+- A missing file is an empty feed. Startup names the missing path and says to create it with a JSON array of entries to enable the feed.
+- Invalid JSON, a non-array, a duplicate URL, or any invalid field disables the search feed for that run. Startup logs an actionable error naming the file, the product watches keep running, and `--once` exits nonzero.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -195,7 +198,11 @@ The product state file holds one observation per watch id:
 }
 ```
 
-A state file from an older layout is reseeded silently. A state file that is not JSON is a hard error. The file is written only when an observation changed, so a steady state does not rewrite it every tick.
+A state file from an older layout is reseeded. A file that is not JSON is a hard error.
+
+- One invalid watch entry is dropped and logged by id. The valid entries keep their saved observations, and the cleaned file is saved. A file with only valid entries is not rewritten.
+- The file is written when an observation changed or when a bad entry was dropped, so a steady state does not rewrite it every tick.
+- A failed save logs `state save failed`, keeps the previous state in memory, and retries on the next tick. A transition alert is delivered only after its observation is saved. A failed save therefore produces no alert, and the next successful save delivers the transition exactly once.
 
 ## Lead state file
 
@@ -230,13 +237,18 @@ A state file from an older layout is reseeded silently. A state file that is not
           "price": 179.99,
           "url": "https://www.costco.com/pokemon-tcg-30th-celebration.product.100123.html"
         }
+      ],
+      "seen": [
+        "https://www.costco.com/pokemon-tcg-30th-celebration.product.100123.html"
       ]
     }
   }
 }
 ```
 
-`matches` holds the products that matched at the last successful check, in page order. The record's `keywords` and `maxPrice` are the entry config used for that check. The feed saves the file after each successful entry. A save writes `<state>.<pid>.<uuid>.tmp` and renames it into place. A failed fetch leaves that entry's record untouched. A missing or invalid file seeds every entry silently. A zero-card render is never saved: the first one waits for a non-empty render to seed, and a later one keeps the entry's previous matches. A failed save logs and keeps the record in memory for the rest of the process, so the same match does not notify twice. A record for a search URL that is no longer in `searches.json` is ignored and left in place.
+`matches` holds the products that matched at the last successful check, in page order. The record's `keywords` and `maxPrice` are the entry config used for that check. The feed saves the file after each successful entry. A save writes `<state>.<pid>.<uuid>.tmp` and renames it into place. A failed fetch leaves that entry's record untouched. A missing file seeds every entry silently. A corrupt file (invalid JSON or the wrong shape) fails the search check loudly, names the path, and is not overwritten; the product watches keep running and `--once` exits nonzero. A zero-card render is never saved: the first one waits for a non-empty render to seed, and a later one keeps the entry's previous matches. A failed save logs and keeps the record in memory for the rest of the process, so the same match does not notify twice. A record for a search URL that is no longer in `searches.json` is ignored and left in place.
+
+`seen` holds every product URL already known under the record's `keywords` and `maxPrice`, including the seed and every URL already notified. A URL that leaves the match list and later re-enters stays silent. A change to `keywords` or `maxPrice` starts a new generation, re-seeds silently, and resets `seen`. Records written before `seen` existed derive it from `matches`.
 
 ### Search matches
 
@@ -309,7 +321,7 @@ The search text holds `FOUND`, the entry label, the price, the product title, an
 | `POKE_DAEMON_PATH` | `fetcher/daemon.py` | The browser daemon. |
 | `CLOAKBROWSER_PYTHON` | `~/.local/share/uv/tools/cloakbrowser/bin/python` | Interpreter with CloakBrowser installed. |
 | `POKE_DAEMON_TIMEOUT_SEC` | `90` | Kill one daemon request after this many seconds. Integer 10 to 600. |
-| `POKE_HEADLESS` | `1` | `0` opens a visible window, which is how you sign in to a retailer. |
+| `POKE_HEADLESS` | `1` | `0` opens a visible window, which is how you sign in to a retailer. The poller passes `--headed` to the daemon when the value is `0`, so the window works from the poller and not only from `npm run signin`. |
 | `POKE_ZIP_CODE` | `55423` | Delivery zip for Best Buy buy-box checks. Five digits. |
 | `POKE_BLIND_ALERT_AFTER` | `5` | Consecutive unreadable checks before one alert. Integer 1 to 1000. |
 | `POKE_LEADS_URL` | `https://nitter.tiekoetter.is/PokemonRestocks` | Nitter timeline to read. |
@@ -333,15 +345,17 @@ The search text holds `FOUND`, the entry label, the price, the product title, an
 {"id":"r2","ok":true,"posts":[...]}
 {"id":"r10","op":"search","url":"https://www.costco.com/s?keyword=pokemon+30th+celebration"}
 {"id":"r10","ok":true,"products":[...]}
-{"id":"r3","op":"hold:start","watch":{...}}
+{"id":"r3","op":"hold:start","holdId":"pc-upc-day","url":"https://www.pokemoncenter.com/product/10-10448-121"}
 {"id":"r3","ok":true,"signals":{...}}
-{"id":"r4","op":"hold:poll","watchId":"pc-upc-day"}
-{"id":"r5","op":"hold:stop","watchId":"pc-upc-day"}
+{"id":"r4","op":"hold:poll","holdId":"pc-upc-day"}
+{"id":"r5","op":"hold:stop","holdId":"pc-upc-day"}
 {"id":"r6","op":"checkout","intent":{...},"watch":{...}}
 {"id":"r7","op":"ping"}
 {"id":"r8","op":"restart"}
 {"id":"r9","op":"quit"}
 ```
+
+`holdId` is the watch id that addresses an open hold.
 
 The daemon answers `observe` from a per-watch cache when the last check is newer than the retailer's minimum spacing, marking the reply `cached: true`. That is what lets Node tick every two seconds while Pokemon Center sees one request every twenty-five.
 
