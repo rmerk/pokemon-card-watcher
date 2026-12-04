@@ -35,7 +35,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from cloakbrowser import launch_persistent_context
 
-from labels import page_availability
 from pricing import NEW_CONDITION, first_party_offer, read_price, read_total
 
 PROFILE = "/Users/rchoi/Developer/personal/pokemon-card-watcher/.state/profile"
@@ -305,6 +304,9 @@ class Adapter:
     name = "base"
     min_interval_s = 5.0
     jsonld_ttl_s = 60.0
+    # True stops the watch at its first challenge until the daemon restarts,
+    # instead of backing off and trying again.
+    halt_on_challenge = False
 
     def __init__(self, daemon):
         self.daemon = daemon
@@ -482,13 +484,15 @@ class CostcoAdapter(Adapter):
 class PokemonCenterAdapter(Adapter):
     """Reads Pokemon Center's offer availability endpoint.
 
-    The page's own fetch discovers the opaque offer id. Repeated direct calls
-    trip DataDome, so the daemon rate-limits this adapter hard and reports a
-    challenge as its own state instead of retrying into a blind hole.
+    The page's own fetch discovers the opaque offer id. Pokemon Center's
+    DataDome blocked the home IP on 2026-12-04 under a 120 second check, so
+    the watch now runs every 30 minutes and stops at the first challenge
+    rather than retrying or reloading into a block.
     """
 
     name = "pokemoncenter"
-    min_interval_s = 20.0
+    min_interval_s = 1800.0
+    halt_on_challenge = True
 
     def offer_id(self, watch, page):
         if watch.get("offerId"):
@@ -515,7 +519,7 @@ class PokemonCenterAdapter(Adapter):
         )
         body = result["body"]
         if result["status"] != 200 or "captcha-delivery" in body:
-            return self.from_page(page, result["status"])
+            return CHALLENGE, None, f"http {result['status']} on product status"
         try:
             payload = json.loads(body)
         except json.JSONDecodeError:
@@ -526,36 +530,6 @@ class PokemonCenterAdapter(Adapter):
         state = str(availabilities[0].get("state") or "")
         availability = PC_STATES.get(state, UNKNOWN)
         return availability, state, f"_availability.state={state}"
-
-    def from_page(self, page, status):
-        """The label the page shows, for when the status endpoint is blocked.
-
-        The page is what a customer sees, so it is the honest fallback: on
-        2026-12-04 the status endpoint returned a DataDome captcha while the
-        same page rendered "UNAVAILABLE" next to the price.
-        """
-        try:
-            page.reload(wait_until="domcontentloaded", timeout=45_000)
-        except Exception as err:  # noqa: BLE001 - a failed reload is one observation
-            return CHALLENGE, None, f"http {status} on product status, reload failed: {err}"
-        try:
-            page.wait_for_function(
-                """() => /add to cart|add to bag|sold out|out of stock|unavailable|coming soon/i
-                    .test(document.body ? document.body.innerText : '')""",
-                timeout=8000,
-            )
-        except Exception:
-            pass  # read whatever the page shows; a slow label is not a failure
-        if is_challenge_page(page):
-            return CHALLENGE, None, f"http {status} on product status, challenge on reload"
-        try:
-            text = page.inner_text("body")
-        except Exception:
-            return CHALLENGE, None, f"http {status} on product status, page unreadable"
-        availability, label = page_availability(text)
-        if availability is None:
-            return CHALLENGE, None, f"http {status} on product status, no label on the page"
-        return availability, label, f"page label {label!r} (status http {status})"
 
 
 ADAPTERS = {
@@ -705,6 +679,7 @@ class Daemon:
         self.pages = {}
         self.cache = {}
         self.backoff = {}
+        self.halted = {}
         self.jsonld_cache = {}
         self.adapters = {}
         self.lead_page = None
@@ -775,6 +750,11 @@ class Daemon:
 
     def observe(self, watch):
         adapter = self.adapter_for(watch)
+        halted = self.halted.get(watch["id"])
+        if halted is not None:
+            observation = dict(halted)
+            observation["cached"] = True
+            return observation
         base = watch.get("minIntervalSec") or adapter.min_interval_s
         backoff = self.backoff.get(watch["id"], 1)
         interval = base * backoff
@@ -800,7 +780,13 @@ class Daemon:
         # A challenge is the retailer asking for less traffic. Retrying at the
         # base interval keeps the block alive, so each challenge doubles the
         # wait up to CHALLENGE_BACKOFF_MAX, and one clean read resets it.
-        if availability == CHALLENGE:
+        if availability == CHALLENGE and adapter.halt_on_challenge:
+            log(
+                f"{watch['id']}: challenged ({evidence}), "
+                "stopped until the daemon restarts"
+            )
+            evidence = f"{evidence}; stopped until restart"
+        elif availability == CHALLENGE:
             self.backoff[watch["id"]] = min(backoff * 2, CHALLENGE_BACKOFF_MAX)
             log(
                 f"{watch['id']}: challenged ({evidence}), "
@@ -834,6 +820,8 @@ class Daemon:
             "cached": False,
         }
         self.cache[watch["id"]] = {"at": time.time(), "observation": observation}
+        if availability == CHALLENGE and adapter.halt_on_challenge:
+            self.halted[watch["id"]] = observation
         return observation
 
     def read_leads(self, url):

@@ -7,7 +7,7 @@
     "offerId": "qgqvblbrgawtcmbugq4c2mjsge=",
     "seller": "Pokémon Center",
     "maxPrice": 179.99,
-    "minIntervalSec": 120
+    "minIntervalSec": 1800
   },
   {
     "id": "costco-upc-2pack",
@@ -54,5 +54,41 @@
     "sku": "13276526",
     "seller": "Best Buy",
     "maxPrice": 179.99
+  },
+  {
+    "id": "bb-tin",
+    "label": "30th ex Tin Sylveon or Greninja (Best Buy)",
+    "retailer": "bestbuy",
+    "url": "https://www.bestbuy.com/product/pokemon-trading-card-game-30th-celebration-tin-1-tin-per-order-styles-may-vary/JJG2TL3Y7Y/sku/6685561",
+    "sku": "6685561",
+    "seller": "Best Buy",
+    "maxPrice": 21.99
+  },
+  {
+    "id": "bb-tin-sylveon",
+    "label": "30th ex Tin Sylveon (Best Buy)",
+    "retailer": "bestbuy",
+    "url": "https://www.bestbuy.com/product/pokemon-pokemon-30th-celebration-sylveon-ex-tin/JJG2TP3CL8",
+    "sku": "13200010",
+    "seller": "Best Buy",
+    "maxPrice": 21.99
+  },
+  {
+    "id": "bb-tin-greninja",
+    "label": "30th ex Tin Greninja (Best Buy)",
+    "retailer": "bestbuy",
+    "url": "https://www.bestbuy.com/product/pokemon-pokemon-30th-celebration-greninja-ex-tin/JJG2TP3CGV/sku/13200015",
+    "sku": "13200015",
+    "seller": "Best Buy",
+    "maxPrice": 21.99
+  },
+  {
+    "id": "bb-binder",
+    "label": "30th Binder Collection (Best Buy)",
+    "retailer": "bestbuy",
+    "url": "https://www.bestbuy.com/product/pokemon-trading-card-game-30th-celebration-binder-collection/JJG2TL8245",
+    "sku": "13213784",
+    "seller": "Best Buy",
+    "maxPrice": 31.99
   }
 ]
