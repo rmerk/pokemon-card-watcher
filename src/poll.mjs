@@ -227,6 +227,7 @@ export async function main() {
     pythonPath: config.pythonPath,
     scriptPath: config.daemonPath,
     timeoutMs: config.daemonTimeoutSec * 1000,
+    daemonArgs: config.headless ? [] : ['--headed'],
     log: console.log,
   });
 
