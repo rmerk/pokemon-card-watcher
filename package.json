@@ -17,6 +17,7 @@
     "prove": "${CLOAKBROWSER_PYTHON:-$HOME/.local/share/uv/tools/cloakbrowser/bin/python} -I tools/prove_checkout.py",
     "prove:guard": "${CLOAKBROWSER_PYTHON:-$HOME/.local/share/uv/tools/cloakbrowser/bin/python} -I tools/prove_checkout.py --incomplete",
     "prove:hold": "node tools/prove_hold.mjs",
-    "test": "node --test"
+    "test": "node --test && npm run test:daemon",
+    "test:daemon": "${CLOAKBROWSER_PYTHON:-$HOME/.local/share/uv/tools/cloakbrowser/bin/python} -I test/daemon_test.py"
   }
 }

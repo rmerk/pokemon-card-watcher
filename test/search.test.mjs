@@ -307,6 +307,32 @@ test('a match that disappears is dropped without a notification', async (t) => {
   assert.deepEqual((await readState(statePath)).searches[SEARCH_URL].matches, [UPC]);
 });
 
+test('a blank search render keeps the previous matches and does not re-notify', async (t) => {
+  const statePath = await tempStatePath(t);
+  await writeFile(
+    statePath,
+    JSON.stringify({ searches: { [SEARCH_URL]: record([UPC, ETB]) } }),
+  );
+  const notified = [];
+  const logs = [];
+
+  await feed({ statePath, products: [], notifier: (match) => notified.push(match), logs });
+  const afterBlank = (await readState(statePath)).searches[SEARCH_URL];
+  await feed({
+    statePath,
+    products: [UPC, ETB],
+    notifier: (match) => notified.push(match),
+    logs,
+  });
+
+  assert.deepEqual(notified, []);
+  assert.deepEqual(afterBlank.matches, [UPC, ETB]);
+  assert.ok(
+    logs.some((line) => /no cards/i.test(line) && /keeping/i.test(line)),
+    logs.join('\n'),
+  );
+});
+
 test('a failed search fetch logs and leaves that entry record untouched', async (t) => {
   const statePath = await tempStatePath(t);
   const before = JSON.stringify({ searches: { [SEARCH_URL]: record([UPC]) } }, null, 2) + '\n';
