@@ -1,6 +1,13 @@
 import { execFile } from 'node:child_process';
 import { oneLine, preview } from './text.mjs';
 
+const KIND_LABELS = {
+  live: 'LIVE',
+  gone: 'gone',
+  changed: 'changed',
+  blind: 'unreadable',
+};
+
 function localDateTime(iso) {
   const date = new Date(iso);
   const pad = (n) => String(n).padStart(2, '0');
@@ -8,34 +15,22 @@ function localDateTime(iso) {
 }
 
 function formatPrice(value) {
-  return value == null ? 'unknown' : `$${value}`;
+  return value == null ? 'price unknown' : `$${value}`;
 }
 
-function formatPriceChange(previous, next) {
-  if (next.offer === null) return 'no MSRP offer';
-  if (previous.offer !== null && previous.offer.price !== next.offer.price) {
-    return `${formatPrice(previous.offer.price)} -> ${formatPrice(next.offer.price)}`;
-  }
-  return formatPrice(next.offer.price);
+function label(observation) {
+  return observation.label ?? observation.id ?? 'watch';
 }
 
-function formatAvailability(value) {
-  if (value == null) return 'unknown';
-  return oneLine(value.replace(/^https?:\/\/schema\.org\//, ''));
-}
-
-function formatOfferAvailability(offer) {
-  return offer === null ? 'unknown' : formatAvailability(offer.availability);
-}
-
-export function formatChange({ previous, next }) {
+export function formatChange({ next, kind }) {
   return [
     localDateTime(next.checkedAt),
-    oneLine(next.label),
-    oneLine(next.name),
-    formatPriceChange(previous, next),
-    formatOfferAvailability(next.offer),
-    next.url,
+    KIND_LABELS[kind] ?? kind,
+    oneLine(label(next)),
+    formatPrice(next.price),
+    next.availability,
+    oneLine(next.evidence ?? ''),
+    oneLine(next.url ?? ''),
   ].join('  ');
 }
 
@@ -75,12 +70,13 @@ export function makeNotifier({ macNotify = true, log = console.log } = {}) {
   const useOsascript = macNotify && process.platform === 'darwin';
 
   return function notify(change) {
-    const { previous, next } = change;
+    const { next, kind } = change;
     log(formatChange(change));
     if (!useOsascript) return;
 
-    const body = `${oneLine(next.label)}: ${formatPriceChange(previous, next)} ${formatOfferAvailability(next.offer)}`;
-    showMacNotification(oneLine(next.name), body, log);
+    const body = `${oneLine(label(next))}: ${formatPrice(next.price)} ${next.availability}`;
+    const title = kind === 'live' ? `${label(next)} is buyable` : oneLine(next.name ?? label(next));
+    showMacNotification(title, body, log);
   };
 }
 

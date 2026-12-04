@@ -4,18 +4,22 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { readConfig } from '../src/config.mjs';
 
+const DEFAULT_PYTHON = join(homedir(), '.local/share/uv/tools/cloakbrowser/bin/python');
+
 test('readConfig returns the documented defaults', () => {
   assert.deepEqual(readConfig({}), {
     watchlistPath: 'products.json',
-    intervalSec: 300,
+    tickMs: 2000,
     macNotify: process.platform === 'darwin',
     imessageTo: '',
     statePath: '.state/products.json',
-    fetcherPath: 'fetcher/fetch_product.py',
-    pythonPath: join(homedir(), '.local/share/uv/tools/cloakbrowser/bin/python'),
-    fetcherTimeoutSec: 120,
+    daemonPath: 'fetcher/daemon.py',
+    pythonPath: DEFAULT_PYTHON,
+    daemonTimeoutSec: 90,
+    headless: true,
+    zipCode: '55423',
+    blindAlertAfter: 5,
     leadsUrl: 'https://nitter.tiekoetter.is/PokemonRestocks',
-    leadsFetcherPath: 'fetcher/fetch_leads.py',
     leadsKeywords: ['target', 'walmart'],
     leadsIntervalSec: 600,
     leadsEnabled: true,
@@ -25,65 +29,87 @@ test('readConfig returns the documented defaults', () => {
 
 test('readConfig reads every setting from the environment', () => {
   const config = readConfig({
-    POKE_WATCHLIST_PATH: ' /tmp/products.json ',
-    POKE_INTERVAL_SEC: '60',
+    POKE_WATCHLIST_PATH: 'w.json',
+    POKE_TICK_MS: '1500',
     POKE_MAC_NOTIFY: '0',
-    POKE_IMESSAGE_TO: ' +15551234567 ',
-    POKE_STATE_PATH: '/tmp/state.json',
-    POKE_FETCHER_PATH: '/opt/fetch.py',
-    CLOAKBROWSER_PYTHON: '/opt/python',
-    POKE_FETCH_TIMEOUT_SEC: '300',
-    POKE_LEADS_URL: ' https://example.com/PokemonRestocks ',
-    POKE_LEADS_FETCHER_PATH: '/opt/leads.py',
-    POKE_LEADS_KEYWORDS: ' Target, Walmart ',
+    POKE_IMESSAGE_TO: '+15551234567',
+    POKE_STATE_PATH: 's.json',
+    POKE_DAEMON_PATH: 'd.py',
+    CLOAKBROWSER_PYTHON: '/usr/bin/python3',
+    POKE_DAEMON_TIMEOUT_SEC: '120',
+    POKE_HEADLESS: 'no',
+    POKE_ZIP_CODE: '90210',
+    POKE_BLIND_ALERT_AFTER: '3',
+    POKE_LEADS_URL: 'https://example.com/timeline',
+    POKE_LEADS_KEYWORDS: 'Target, Costco ,',
     POKE_LEADS_INTERVAL_SEC: '120',
-    POKE_LEADS_ENABLED: '0',
-    POKE_LEADS_STATE_PATH: '/tmp/leads.json',
+    POKE_LEADS_ENABLED: 'off',
+    POKE_LEADS_STATE_PATH: 'ls.json',
   });
 
-  assert.equal(config.watchlistPath, '/tmp/products.json');
-  assert.equal(config.intervalSec, 60);
+  assert.equal(config.watchlistPath, 'w.json');
+  assert.equal(config.tickMs, 1500);
   assert.equal(config.macNotify, false);
   assert.equal(config.imessageTo, '+15551234567');
-  assert.equal(config.statePath, '/tmp/state.json');
-  assert.equal(config.fetcherPath, '/opt/fetch.py');
-  assert.equal(config.pythonPath, '/opt/python');
-  assert.equal(config.fetcherTimeoutSec, 300);
-  assert.equal(config.leadsUrl, 'https://example.com/PokemonRestocks');
-  assert.equal(config.leadsFetcherPath, '/opt/leads.py');
-  assert.deepEqual(config.leadsKeywords, ['target', 'walmart']);
+  assert.equal(config.statePath, 's.json');
+  assert.equal(config.daemonPath, 'd.py');
+  assert.equal(config.pythonPath, '/usr/bin/python3');
+  assert.equal(config.daemonTimeoutSec, 120);
+  assert.equal(config.headless, false);
+  assert.equal(config.zipCode, '90210');
+  assert.equal(config.blindAlertAfter, 3);
+  assert.equal(config.leadsUrl, 'https://example.com/timeline');
+  assert.deepEqual(config.leadsKeywords, ['target', 'costco']);
   assert.equal(config.leadsIntervalSec, 120);
   assert.equal(config.leadsEnabled, false);
-  assert.equal(config.leadsStatePath, '/tmp/leads.json');
+  assert.equal(config.leadsStatePath, 'ls.json');
 });
 
-test('readConfig falls back to the defaults for empty values', () => {
-  const config = readConfig({ POKE_WATCHLIST_PATH: '  ', POKE_STATE_PATH: '  ' });
-
-  assert.equal(config.watchlistPath, 'products.json');
-  assert.equal(config.statePath, '.state/products.json');
+test('readConfig rejects a tick outside 500ms to 60s', () => {
+  for (const value of ['499', '60001', '0', '-1', 'abc', '1.5']) {
+    assert.throws(() => readConfig({ POKE_TICK_MS: value }), /POKE_TICK_MS/);
+  }
 });
 
-test('readConfig rejects an interval outside 60 to 3600 seconds', () => {
-  assert.throws(() => readConfig({ POKE_INTERVAL_SEC: '59' }), /POKE_INTERVAL_SEC/);
-  assert.throws(() => readConfig({ POKE_INTERVAL_SEC: '3601' }), /POKE_INTERVAL_SEC/);
-  assert.throws(() => readConfig({ POKE_INTERVAL_SEC: '2.5' }), /POKE_INTERVAL_SEC/);
+test('readConfig accepts the tick bounds', () => {
+  assert.equal(readConfig({ POKE_TICK_MS: '500' }).tickMs, 500);
+  assert.equal(readConfig({ POKE_TICK_MS: '60000' }).tickMs, 60_000);
 });
 
-test('readConfig rejects a fetch timeout outside 10 to 300 seconds', () => {
-  assert.throws(() => readConfig({ POKE_FETCH_TIMEOUT_SEC: '9' }), /POKE_FETCH_TIMEOUT_SEC/);
-  assert.throws(() => readConfig({ POKE_FETCH_TIMEOUT_SEC: '301' }), /POKE_FETCH_TIMEOUT_SEC/);
+test('readConfig rejects a daemon timeout outside 10 to 600 seconds', () => {
+  for (const value of ['9', '601', 'abc']) {
+    assert.throws(() => readConfig({ POKE_DAEMON_TIMEOUT_SEC: value }), /POKE_DAEMON_TIMEOUT_SEC/);
+  }
 });
 
-test('readConfig rejects an unknown boolean and names the variable', () => {
-  assert.throws(() => readConfig({ POKE_MAC_NOTIFY: 'sometimes' }), /POKE_MAC_NOTIFY/);
+test('readConfig rejects a zip code that is not five digits', () => {
+  for (const value of ['5542', '554233', 'abcde', '5542a']) {
+    assert.throws(() => readConfig({ POKE_ZIP_CODE: value }), /POKE_ZIP_CODE/);
+  }
+});
+
+test('readConfig rejects a blind alert threshold below one', () => {
+  for (const value of ['0', '-1', 'abc']) {
+    assert.throws(() => readConfig({ POKE_BLIND_ALERT_AFTER: value }), /POKE_BLIND_ALERT_AFTER/);
+  }
 });
 
 test('readConfig rejects a lead interval outside 60 to 3600 seconds', () => {
-  assert.throws(() => readConfig({ POKE_LEADS_INTERVAL_SEC: '59' }), /POKE_LEADS_INTERVAL_SEC/);
-  assert.throws(() => readConfig({ POKE_LEADS_INTERVAL_SEC: '3601' }), /POKE_LEADS_INTERVAL_SEC/);
+  for (const value of ['59', '3601', 'abc']) {
+    assert.throws(() => readConfig({ POKE_LEADS_INTERVAL_SEC: value }), /POKE_LEADS_INTERVAL_SEC/);
+  }
 });
 
-test('readConfig rejects a lead keyword list with no keywords', () => {
-  assert.throws(() => readConfig({ POKE_LEADS_KEYWORDS: ' , , ' }), /POKE_LEADS_KEYWORDS/);
+test('readConfig rejects an empty keyword list', () => {
+  assert.throws(() => readConfig({ POKE_LEADS_KEYWORDS: ' , , ' }), /at least one keyword/);
+});
+
+test('readConfig rejects a boolean that is not a known spelling', () => {
+  assert.throws(() => readConfig({ POKE_MAC_NOTIFY: 'maybe' }), /POKE_MAC_NOTIFY/);
+  assert.throws(() => readConfig({ POKE_LEADS_ENABLED: 'maybe' }), /POKE_LEADS_ENABLED/);
+});
+
+test('readConfig treats a blank value as unset', () => {
+  assert.equal(readConfig({ POKE_TICK_MS: '   ' }).tickMs, 2000);
+  assert.equal(readConfig({ POKE_ZIP_CODE: '  ' }).zipCode, '55423');
 });

@@ -1,60 +1,40 @@
 import { access, readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { readConfig } from './config.mjs';
-import { makeProductFetcher, runFetcher } from './fetcher.mjs';
+import { startDaemon } from './daemon-client.mjs';
 import { makeLiveTexter } from './imessage.mjs';
 import { parseLeadPosts, runLeadFeed } from './leads.mjs';
 import { makeLeadNotifier, makeNotifier } from './notify.mjs';
-import { parseOffer } from './product.mjs';
+import { AVAILABILITY, isBlind, parseObservation, transition } from './product.mjs';
 import { writeJsonAtomic } from './state-file.mjs';
 import { loadWatchlist } from './watchlist.mjs';
 
-const BASE_BACKOFF_MS = 30_000;
-const MAX_BACKOFF_MS = 300_000;
+const STATE_VERSION = 2;
 
-function isProductState(value) {
+function isObservationState(value, id) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  if (
-    typeof value.label !== 'string' ||
-    typeof value.name !== 'string' ||
-    typeof value.url !== 'string' ||
-    typeof value.checkedAt !== 'string' ||
-    Number.isNaN(Date.parse(value.checkedAt))
-  ) {
-    return false;
-  }
-  if (value.seller !== undefined && typeof value.seller !== 'string') return false;
-  if (
-    value.maxPrice !== undefined &&
-    value.maxPrice !== null &&
-    !(typeof value.maxPrice === 'number' && Number.isFinite(value.maxPrice))
-  ) {
-    return false;
-  }
-  if (value.offer === null) return true;
   try {
-    parseOffer(value.offer, 0);
+    parseObservation(value, { id });
     return true;
   } catch {
     return false;
   }
 }
 
-function isProductStateFile(value) {
+function isStateFile(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const products = value.products;
-  if (products === null || typeof products !== 'object' || Array.isArray(products)) return false;
-  return Object.entries(products).every(
-    ([url, product]) => isProductState(product) && product.url === url,
-  );
+  if (value.version !== STATE_VERSION) return false;
+  const watches = value.watches;
+  if (watches === null || typeof watches !== 'object' || Array.isArray(watches)) return false;
+  return Object.entries(watches).every(([id, entry]) => isObservationState(entry, id));
 }
 
-async function loadState(path) {
+async function loadState(path, log) {
   let text;
   try {
     text = await readFile(path, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return { products: {} };
+    if (err.code === 'ENOENT') return { version: STATE_VERSION, watches: {} };
     throw new Error(`Cannot read state file ${path}: ${err.message}`);
   }
 
@@ -64,106 +44,136 @@ async function loadState(path) {
   } catch (err) {
     throw new Error(`State file ${path} is not valid JSON: ${err.message}. Fix or delete it.`);
   }
-  if (!isProductStateFile(value)) {
-    throw new Error(`State file ${path} does not hold watch-list state. Fix or delete it.`);
+  if (!isStateFile(value)) {
+    log(`State file ${path} is from an older layout. Reseeding it.`);
+    return { version: STATE_VERSION, watches: {} };
   }
   return value;
 }
 
-function backoffMs(failures) {
-  return Math.min(BASE_BACKOFF_MS * 2 ** (failures - 1), MAX_BACKOFF_MS);
+// Decide whether a transition deserves the user's attention. Blind states are
+// excluded here because they say nothing about the item; they get their own
+// alert once the watcher has been blind long enough to matter.
+export function notifyFor(kind, previous, next) {
+  if (kind === 'became_buyable') return 'live';
+  if (kind === 'stopped_being_buyable') return 'gone';
+  if (kind === 'availability_changed') {
+    if (isBlind(next) || isBlind(previous)) return null;
+    return 'changed';
+  }
+  if (kind === 'price_changed') return 'changed';
+  return null;
 }
 
-function offerChanged(previous, next) {
-  if (previous === null && next === null) return false;
-  if (previous === null || next === null) return true;
-  return previous.price !== next.price || previous.availability !== next.availability;
+function errorObservation(watch, err) {
+  return {
+    id: watch.id,
+    label: watch.label,
+    retailer: watch.retailer,
+    url: watch.url,
+    availability: AVAILABILITY.ERROR,
+    display: null,
+    evidence: String(err?.message ?? err),
+    price: null,
+    name: null,
+    seller: watch.seller,
+    maxPrice: watch.maxPrice,
+    checkedAt: new Date().toISOString(),
+    latencyMs: null,
+    cached: false,
+  };
 }
 
 export async function runPoller({
   watchlist,
-  fetchProduct,
+  observe,
   notifier,
   statePath,
-  intervalMs,
-  leadCheck = null,
-  leadIntervalMs = 0,
+  tickMs,
   iterations = Infinity,
+  blindAlertAfter = 5,
+  leadCheck = null,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = () => Date.now(),
   log = console.log,
 }) {
-  const state = await loadState(statePath);
-  const failures = new Map();
-  const retryAt = new Map();
-  let lastLeadAt = -Infinity;
+  const state = await loadState(statePath, log);
+  const blindStreak = new Map();
+  const blindAlerted = new Set();
   let attempted = 0;
   let failed = 0;
 
   for (let i = 0; i < iterations; i++) {
     const cycleStart = now();
     const isLast = i + 1 >= iterations;
+    let dirty = false;
 
-    for (const entry of watchlist) {
-      const retry = retryAt.get(entry.url);
-      if (retry !== undefined && now() < retry) continue;
+    const results = await Promise.all(
+      watchlist.map(async (watch) => {
+        try {
+          return { watch, observation: parseObservation(await observe(watch), { id: watch.id }) };
+        } catch (err) {
+          return { watch, observation: errorObservation(watch, err) };
+        }
+      }),
+    );
 
+    for (const { watch, observation } of results) {
       attempted += 1;
-      let next;
-      try {
-        next = await fetchProduct(entry);
-      } catch (err) {
-        failed += 1;
-        const count = (failures.get(entry.url) ?? 0) + 1;
-        failures.set(entry.url, count);
-        const waitMs = backoffMs(count);
-        retryAt.set(entry.url, now() + waitMs);
-        const retry = isLast ? '' : ` (retrying in ${waitMs / 1000}s)`;
-        log(`fetch failed for ${entry.label}: ${err?.message ?? err}${retry}`);
-        continue;
+      if (observation.availability === AVAILABILITY.ERROR) failed += 1;
+
+      const previous = state.watches[watch.id];
+      const kind = transition(previous, observation);
+
+      if (kind === 'seeded') {
+        log(`No state for ${watch.label}. Seeding it from this check without a notification.`);
       }
 
-      failures.delete(entry.url);
-      retryAt.delete(entry.url);
-
-      const previous = state.products[entry.url];
-      const entryChanged =
-        previous !== undefined &&
-        ((previous.seller !== undefined && previous.seller !== entry.seller) ||
-          (previous.maxPrice !== undefined && previous.maxPrice !== entry.maxPrice));
-
-      if (previous === undefined) {
-        log(`No state for ${entry.label}. Seeding it from this check without a notification.`);
-      } else if (entryChanged) {
-        log(`Watch entry for ${entry.label} changed. Re-seeding it without a notification.`);
-      } else if (offerChanged(previous.offer, next.offer)) {
+      const notify = notifyFor(kind, previous, observation);
+      if (notify !== null) {
         try {
-          await notifier({ previous, next });
+          await notifier({ previous, next: observation, kind: notify });
         } catch (err) {
-          log(`notification failed for ${entry.label}: ${err?.message ?? err}`);
-          continue;
+          log(`notification failed for ${watch.label}: ${err?.message ?? err}`);
         }
       }
 
-      state.products[entry.url] = next;
-      await writeJsonAtomic(statePath, state);
+      // Blind streaks get one alert, then stay quiet until sight returns.
+      if (isBlind(observation)) {
+        const streak = (blindStreak.get(watch.id) ?? 0) + 1;
+        blindStreak.set(watch.id, streak);
+        if (streak === blindAlertAfter && !blindAlerted.has(watch.id)) {
+          blindAlerted.add(watch.id);
+          try {
+            await notifier({ previous, next: observation, kind: 'blind' });
+          } catch (err) {
+            log(`blind alert failed for ${watch.label}: ${err?.message ?? err}`);
+          }
+        }
+      } else {
+        blindStreak.set(watch.id, 0);
+        blindAlerted.delete(watch.id);
+      }
+
+      if (kind !== 'unchanged') {
+        state.watches[watch.id] = observation;
+        dirty = true;
+      }
     }
 
+    if (dirty) await writeJsonAtomic(statePath, state);
+
     if (leadCheck !== null) {
-      const at = now();
-      if (at - lastLeadAt >= leadIntervalMs) {
-        try {
-          await leadCheck();
-        } catch (err) {
-          log(`lead check failed: ${err?.message ?? err}`);
-        }
-        lastLeadAt = now();
+      try {
+        await leadCheck();
+      } catch (err) {
+        log(`lead check failed: ${err?.message ?? err}`);
       }
     }
 
     if (!isLast) {
       const elapsed = now() - cycleStart;
-      await sleep(Math.max(0, intervalMs - elapsed));
+      await sleep(Math.max(0, tickMs - elapsed));
     }
   }
 
@@ -184,74 +194,70 @@ export async function main() {
   const watchlist = await loadWatchlist(config.watchlistPath);
 
   await requireFile('the Python interpreter', config.pythonPath);
-  await requireFile('the product fetcher', config.fetcherPath);
-  if (config.leadsEnabled) await requireFile('the lead fetcher', config.leadsFetcherPath);
+  await requireFile('the daemon', config.daemonPath);
 
-  const fetchProduct = makeProductFetcher({
-    runFetcher,
+  const watches = watchlist.map((entry) => ({
+    ...entry,
+    zipCode: entry.zipCode ?? config.zipCode,
+  }));
+
+  const daemon = startDaemon({
     pythonPath: config.pythonPath,
-    fetcherPath: config.fetcherPath,
-    timeoutMs: config.fetcherTimeoutSec * 1000,
+    scriptPath: config.daemonPath,
+    timeoutMs: config.daemonTimeoutSec * 1000,
+    log: console.log,
   });
 
-  const fetchPosts = async () =>
-    parseLeadPosts(
-      await runFetcher({
-        pythonPath: config.pythonPath,
-        fetcherPath: config.leadsFetcherPath,
-        url: config.leadsUrl,
-        timeoutMs: config.fetcherTimeoutSec * 1000,
-      }),
-    );
-
+  const notifyChange = makeNotifier({ macNotify: config.macNotify });
+  const textLive = makeLiveTexter({ to: config.imessageTo });
   const notifyLead = makeLeadNotifier({ macNotify: config.macNotify });
+
+  console.log(
+    `Watching ${watches.length} entries every ${config.tickMs}ms (state ${config.statePath})`,
+  );
+  for (const entry of watches) {
+    const ceiling = entry.maxPrice === null ? 'no ceiling' : `max $${entry.maxPrice}`;
+    const target = entry.sku ?? entry.offerId ?? '';
+    console.log(`  ${entry.label}: ${entry.retailer} ${target} (${ceiling})`);
+  }
+
   const leadNotified = new Set();
+  let lastLeadAt = -Infinity;
   const leadCheck = config.leadsEnabled
-    ? () =>
-        runLeadFeed({
-          fetchPosts,
+    ? async () => {
+        if (Date.now() - lastLeadAt < config.leadsIntervalSec * 1000) return;
+        lastLeadAt = Date.now();
+        await runLeadFeed({
+          fetchPosts: async () => parseLeadPosts({ ok: true, posts: await daemon.leads(config.leadsUrl) }),
           notifier: notifyLead,
           statePath: config.leadsStatePath,
           keywords: config.leadsKeywords,
           notified: leadNotified,
-        })
+        });
+      }
     : null;
 
-  console.log(
-    `Watching ${watchlist.length} entries every ${config.intervalSec}s (state ${config.statePath})`,
-  );
-  for (const entry of watchlist) {
-    const ceiling = entry.maxPrice === null ? 'no ceiling' : `max $${entry.maxPrice}`;
-    console.log(`  ${entry.label}: ${entry.url} (${entry.seller}, ${ceiling})`);
-  }
-  if (config.leadsEnabled) {
-    console.log(
-      `Lead feed: ${config.leadsKeywords.join(', ')} every ${config.leadsIntervalSec}s from ` +
-        `${config.leadsUrl} (state ${config.leadsStatePath})`,
-    );
-  } else {
-    console.log('Lead feed disabled.');
-  }
+  try {
+    const summary = await runPoller({
+      watchlist: watches,
+      observe: (watch) => daemon.observe(watch),
+      notifier: async (change) => {
+        await notifyChange(change);
+        if (change.kind === 'live') textLive(change);
+      },
+      statePath: config.statePath,
+      tickMs: config.tickMs,
+      blindAlertAfter: config.blindAlertAfter,
+      iterations: once ? 1 : Infinity,
+      leadCheck,
+      log: console.log,
+    });
 
-  const notifyChange = makeNotifier({ macNotify: config.macNotify });
-  const textLive = makeLiveTexter({ to: config.imessageTo });
-
-  const summary = await runPoller({
-    watchlist,
-    fetchProduct,
-    notifier: async (change) => {
-      await notifyChange(change);
-      textLive(change);
-    },
-    statePath: config.statePath,
-    intervalMs: config.intervalSec * 1000,
-    leadCheck,
-    leadIntervalMs: config.leadsIntervalSec * 1000,
-    iterations: once ? 1 : Infinity,
-  });
-
-  if (once && summary.attempted > 0 && summary.failed === summary.attempted) {
-    throw new Error('Every product check failed');
+    if (once && summary.attempted > 0 && summary.failed === summary.attempted) {
+      throw new Error('Every product check failed');
+    }
+  } finally {
+    await daemon.close();
   }
 }
 

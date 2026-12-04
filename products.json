@@ -1,14 +1,48 @@
 [
   {
+    "id": "pc-upc-day",
+    "label": "30th UPC Day (Pokemon Center)",
+    "retailer": "pokemoncenter",
+    "url": "https://www.pokemoncenter.com/product/10-10448-121",
+    "offerId": "qgqvblbrgawtcmbugq4c2mjsge=",
+    "seller": "Pokémon Center",
+    "maxPrice": 179.99,
+    "minIntervalSec": 25
+  },
+  {
+    "id": "bb-etb",
+    "label": "30th ETB (Best Buy)",
+    "retailer": "bestbuy",
+    "url": "https://www.bestbuy.com/product/pokemon-trading-card-game-30th-celebration-elite-trainer-box/JJG2TL8XCJ/sku/6685559",
+    "sku": "6685559",
+    "seller": "Best Buy",
+    "maxPrice": 49.99
+  },
+  {
+    "id": "bb-upc-day-or-night",
     "label": "30th UPC Day Or Night (Best Buy)",
+    "retailer": "bestbuy",
     "url": "https://www.bestbuy.com/product/pokemon-trading-card-game-30th-celebration-ultra-premium-collection-day-or-night-1-ultra-premium-collection-per-order-styles-may-vary/JJG2TL8254",
+    "sku": "13284582",
     "seller": "Best Buy",
     "maxPrice": 179.99
   },
   {
-    "label": "30th UPC Day (Pokemon Center)",
-    "url": "https://www.pokemoncenter.com/product/10-10448-121",
-    "seller": "Pokémon Center",
+    "id": "bb-upc-day",
+    "label": "30th UPC Day (Best Buy)",
+    "retailer": "bestbuy",
+    "url": "https://www.bestbuy.com/product/pokemon-pokemon-30th-celebration-ultra-premium-collection--day/JJG2TP32Y5",
+    "sku": "13276522",
+    "seller": "Best Buy",
+    "maxPrice": 179.99
+  },
+  {
+    "id": "bb-upc-night",
+    "label": "30th UPC Night (Best Buy)",
+    "retailer": "bestbuy",
+    "url": "https://www.bestbuy.com/product/pokemon-pokemon-30th-celebration-ultra-premium-collection--night/JJG2TP32P7",
+    "sku": "13276526",
+    "seller": "Best Buy",
     "maxPrice": 179.99
   }
 ]

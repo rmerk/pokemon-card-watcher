@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
-import { isInStock } from './product.mjs';
+import { isBuyable } from './product.mjs';
 import { oneLine } from './text.mjs';
 
 export function formatLiveText({ next }) {
-  const price = next.offer?.price == null ? 'price unknown' : `$${next.offer.price}`;
-  return `LIVE ${oneLine(next.label)}  ${price}  ${next.url}`;
+  const price = next.price == null ? 'price unknown' : `$${next.price}`;
+  return `LIVE ${oneLine(next.label ?? next.id)}  ${price}  ${oneLine(next.url ?? '')}`;
 }
 
 // Text is untrusted, so it travels as argv and never touches a shell.
@@ -42,7 +42,7 @@ export function makeLiveTexter({ to, log = console.log, send = sendText } = {}) 
 
   return function textLive(change) {
     const { previous, next } = change;
-    if (!isInStock(next.offer) || isInStock(previous.offer)) return;
+    if (!isBuyable(next) || isBuyable(previous)) return;
     send({ to, text: formatLiveText(change), log });
   };
 }
