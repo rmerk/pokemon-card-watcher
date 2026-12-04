@@ -12,6 +12,7 @@ A check reads the retailer's own buy-box or availability endpoint, not just the 
 
 - **Best Buy's Elite Trainer Box** reports `InStock` in its structured data while the buy box says `In-Store Only`. The watcher reports `IN_STORE_ONLY` and stays quiet.
 - **Best Buy's Ultra-Premium Collection pages are marketplace-only.** They show an active `Add to Cart` from resellers at $389 to $1399 against a $179.99 MSRP. The watcher reports `IN_STOCK` with no first-party price and treats that as not buyable, so it never alerts on a scalper.
+- **Costco's 2-pack Day & Night bundle** publishes its offer in Product JSON-LD with a price and an availability URL and no seller, because Costco is the seller. The watcher reads that offer directly: `OUT_OF_STOCK` at $287.99 today. The listing does not appear in Costco's search results, so it is watched as a product page.
 
 An item counts as buyable only when the retailer offers online checkout, the offer is first-party, and its price is known and inside the ceiling.
 
@@ -30,7 +31,7 @@ The daemon opens the page in the same browser as the watches and reads every pro
 
 The feed runs on its own interval, 300 seconds by default, after the product entries and before the lead feed. It seeds each search silently on its first run. Later runs notify each product URL that was not in the previous result set. A product that drops out of the results is forgotten without a notification. A change to an entry's `keywords` or `maxPrice` re-seeds it silently.
 
-The default `searches.json` watches the Costco search page for `pokemon 30th celebration` and matches titles that contain `30th` at or below $179.99. A $349.97 puzzle and a $179.99 Nintendo gift card that the page returned on 2026-12-03 do not match.
+The default `searches.json` watches the Costco search page for `pokemon 30th celebration` and matches titles that contain `30th` at or below $179.99. A $349.97 puzzle and a $179.99 Nintendo gift card that the page returned on 2026-12-03 do not match. The 2-pack Day & Night bundle is watched directly as a product page instead, because Costco's search results do not list it.
 
 ## Requirements
 
@@ -78,7 +79,7 @@ Against the live pages on 2026-12-04, five watches:
 - Steady state, all five watches: 346 to 889 milliseconds per pass.
 - Per observation: p50 218ms, p95 671ms.
 
-Best Buy answers a buy-box check in about 170ms. Pokemon Center is held to one request every 120 seconds, and falls back to the availability label on the page when its status endpoint is challenged.
+Best Buy answers a buy-box check in about 170ms. Pokemon Center is held to one request every 120 seconds, and falls back to the availability label on the page when its status endpoint is challenged. The Costco watch answers in about 0.7 seconds.
 
 ## Holding a place in a queue
 
@@ -129,7 +130,7 @@ To prove the last step without a card or a real order, `npm run prove` drives th
 
 `fetcher/daemon.py` owns one persistent browser profile and keeps a warm page per watch. Node speaks line-delimited JSON to it and receives observations back. The daemon rate-limits each retailer on its own, so a fast tick never hammers a retailer that cannot take it.
 
-Each retailer has an adapter. Best Buy reads `buttonStates[0].buttonState` from its fulfillment gateway. Pokemon Center reads `_availability[0].state` from its offer status endpoint. Both calls run from inside the page so they carry the session's cookies and fingerprint.
+Each retailer has an adapter. Best Buy reads `buttonStates[0].buttonState` from its fulfillment gateway. Pokemon Center reads `_availability[0].state` from its offer status endpoint. Costco reads the price and availability URL from the page's Product JSON-LD. All of them run from inside the page so they carry the session's cookies and fingerprint.
 
 The daemon also reads the @PokemonRestocks timeline through a Nitter mirror for drop leads, and the search pages in `searches.json` for new products, in the same browser, because CloakBrowser allows one session.
 
@@ -137,7 +138,7 @@ Full detail is in [docs/reference.md](docs/reference.md).
 
 ## The watch list
 
-`products.json` holds an array of entries. Each names its `id`, `label`, `retailer`, `url`, `seller`, and `maxPrice`, plus `sku` for Best Buy or `offerId` for Pokemon Center.
+`products.json` holds an array of entries. Each names its `id`, `label`, `retailer`, `url`, `seller`, and `maxPrice`, plus `sku` for Best Buy or `offerId` for Pokemon Center. Costco needs neither.
 
 ## Texts
 

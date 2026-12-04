@@ -8,7 +8,7 @@
 |---|---|---|
 | `id` | string | Stable key for state and logs. Must be non-empty and unique in the file. |
 | `label` | string | Name shown in logs and notifications. Must be non-empty after trimming. |
-| `retailer` | string | How to read the page. One of `bestbuy` or `pokemoncenter`. |
+| `retailer` | string | How to read the page. One of `bestbuy`, `costco`, or `pokemoncenter`. |
 | `url` | string | Product page. Must parse as an `http` or `https` URL. |
 | `seller` | string | Seller name that counts as first-party. Matched case-insensitively. Must be non-empty after trimming. |
 | `maxPrice` | number or null | Highest price to accept. Omitted or null accepts any price. Must be a positive finite number when set. |
@@ -94,6 +94,14 @@ GET /gateway/graphql/fulfillment?variables={"fulfillmentOptionsInput":{"buttonSt
 `buttonStates[0].buttonState` maps to availability: `ADD_TO_CART` and `PRE_ORDER` to `IN_STOCK`, `IN_STORE_ONLY` to `IN_STORE_ONLY`, `SOLD_OUT` and `NOT_AVAILABLE` to `OUT_OF_STOCK`, `COMING_SOON`, `UNAVAILABLE`, and `DISCONTINUED` to `UNAVAILABLE`, anything else to `UNKNOWN`.
 
 The gateway is the authority, not the JSON-LD. The Elite Trainer Box reports `https://schema.org/InStock` in its JSON-LD while the buy box says `In-Store Only`, so a JSON-LD-only watcher reports stock that cannot be bought online.
+
+### Costco
+
+The adapter reads the `Product` JSON-LD block on the product page. Costco publishes the offer with a price and an availability URL and no seller, because the listing is Costco's own, so the first priced offer is the first-party offer.
+
+`offers.availability` maps to availability: `InStock` and `PreOrder` to `IN_STOCK`, `OutOfStock`, `BackOrder`, and `SoldOut` to `OUT_OF_STOCK`, `Discontinued` to `UNAVAILABLE`, anything else to `UNKNOWN`. The price is the offer's `price`. The page is checked every 60 seconds; a challenge is reported as `CHALLENGE` and backs off like the other adapters.
+
+The 30th Celebration 2-pack Day & Night bundle (`4201063569`) is watched this way. It carries a one-unit-per-membership limit and does not appear in Costco's search results, so the search feed cannot cover it.
 
 ### Pokemon Center
 
@@ -350,4 +358,5 @@ A dead daemon is respawned on the next request. A request in flight when the dae
 - **The Nitter mirror** can change its markup or go down. A change to `.timeline-item`, `.tweet-content`, or `.tweet-date a` breaks the lead feed until the selectors are updated.
 - **Target and Walmart are leads, not buy paths.** Their product pages have no usable first-party buy box, and their store-level endpoints are barred by their terms.
 - **The search feed reads only what the page renders.** A product the search page does not return is invisible to the feed. The Costco card link patterns, the price pattern, and the 7 second render wait are fixed; a markup change breaks the search until they are updated.
+- **Costco's 2-pack is a direct product watch.** Its offer lives in Product JSON-LD, not in a per-SKU gateway, and the listing is limited to one unit per membership every seven days. The watch ceiling is $287.99, the price observed on 2026-12-04; a higher restock price does not notify.
 - **The search feed compares product URLs.** A product whose URL changes notifies again, and the feed never opens the product page, so it cannot confirm stock or the seller.

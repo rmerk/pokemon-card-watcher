@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { loadWatchlist, validateWatchlist } from '../src/watchlist.mjs';
+import { RETAILERS, loadWatchlist, validateWatchlist } from '../src/watchlist.mjs';
 
 const RAW = {
   id: 'bb-etb',
@@ -150,6 +150,20 @@ test('validateWatchlist does not require a sku for a Pokemon Center entry', () =
   assert.equal(entry[0].sku, null);
 });
 
+test('validateWatchlist accepts a Costco entry without a sku', () => {
+  const entry = validateWatchlist([
+    {
+      id: 'costco',
+      label: 'Costco',
+      retailer: 'costco',
+      url: 'https://www.costco.com/p/-/pokmon-tcg--30th-celebration-ultra-premium-collection-2-pack-day-night-bundle/4201063569',
+      seller: 'Costco',
+      maxPrice: 287.99,
+    },
+  ]);
+  assert.equal(entry[0].sku, null);
+});
+
 test('validateWatchlist rejects a zipCode that is not five digits', () => {
   for (const zipCode of ['5542', '554233', 'abcde', '5542a']) {
     assert.throws(() => validateWatchlist([{ ...RAW, zipCode }]), /zipCode/);
@@ -204,6 +218,6 @@ test('the repo watch list loads and validates', async () => {
   assert.ok(entries.length >= 1);
   for (const entry of entries) {
     assert.match(entry.url, /^https:/);
-    assert.ok(['bestbuy', 'pokemoncenter'].includes(entry.retailer));
+    assert.ok(RETAILERS.includes(entry.retailer));
   }
 });
