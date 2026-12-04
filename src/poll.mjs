@@ -213,8 +213,13 @@ export async function main() {
   const config = readConfig();
   const once = process.argv.includes('--once');
   const watchlist = await loadWatchlist(config.watchlistPath);
-  const searchFeed = { entries: [], error: null };
+  const searchFeed = { entries: [], error: null, missing: false };
   if (config.searchesEnabled) {
+    try {
+      await access(config.searchesPath);
+    } catch (err) {
+      if (err.code === 'ENOENT') searchFeed.missing = true;
+    }
     try {
       searchFeed.entries = await loadSearches(config.searchesPath);
     } catch (err) {
@@ -275,8 +280,13 @@ export async function main() {
       `  Fix or remove ${config.searchesPath} and restart to enable the search feed. ` +
         'The product watches keep running.',
     );
+  } else if (searchFeed.missing) {
+    console.log(
+      `Search feed: ${config.searchesPath} is missing. ` +
+        'Create it with a JSON array of entries to enable the feed.',
+    );
   } else if (searchFeed.entries.length === 0) {
-    console.log('Search feed: no entries.');
+    console.log(`Search feed: ${config.searchesPath} has no entries.`);
   } else {
     console.log(
       `Search feed: ${searchFeed.entries.length} entries every ${config.searchesIntervalSec}s ` +
