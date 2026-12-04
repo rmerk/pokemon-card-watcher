@@ -101,7 +101,7 @@ Pause the watcher first, for the same reason. An order only runs against a writt
 
 `npm run buy -- intents/<name>.json` refuses an intent with the wrong authorization phrase, a watch that is not in the list, a quantity outside one to five, a `maxTotal` that cannot cover the watch ceiling, or a window that has passed.
 
-The driver then re-reads the retailer and refuses a marketplace or above-ceiling offer. It adds one unit, reads the cart, and stops unless the cart holds exactly one line at the authorized amount. With `completeWithoutMe: false` it stops at the payment page. With `true` it clicks Checkout and walks the checkout form. Place Order is never clicked without a selected payment method.
+The driver then re-reads the retailer and refuses a marketplace or above-ceiling offer. It adds one unit, reads the cart, and stops unless the cart holds exactly one line at the authorized amount. With `completeWithoutMe: false` it stops at the payment page. With `true` it clicks Checkout and walks the checkout form, then waits for the order confirmation. Place Order is never clicked without a selected payment method.
 
 Best Buy's identity page offers a guest path, but a guest checkout needs a card, and the driver never types one. It reports what the page asks for as `NEEDS_DETAILS` and stops. The purchase path is a stored login, which supplies the contact and payment details.
 

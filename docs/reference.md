@@ -132,7 +132,7 @@ The driver returns one status:
 
 Best Buy's identity page offers **Continue as Guest**, and the guest checkout is a three-step wizard (contact, pickup, payment) whose payment step needs a card. The driver never types a card, so a guest session is a diagnostic, not a purchase path: it reports what the page asks for and stops with `NEEDS_DETAILS`. The purchase path is a stored login, where the account supplies the contact and payment details.
 
-Place Order is never clicked without a selected payment method, and running out of Continue steps is a shortfall, not a green light.
+Place Order is never clicked without a selected payment method, and running out of Continue steps is a shortfall, not a green light. After Place Order the driver waits up to 45 seconds for a confirmation in the page text or URL, because a real confirmation can arrive later than a fixed short wait and reporting a failure after the order was placed is a false negative. The fixture delays its confirmation five seconds to prove that wait.
 
 `npm run prove` runs the whole driver against a local fixture storefront: observe, add to cart, cart check, checkout, Place Order, confirmation. It proves the last step without a card or a real order, and `npm run prove:guard` runs the same store with an incomplete checkout and asserts `NEEDS_DETAILS` and no order. The fixture adapter refuses any host but localhost.
 

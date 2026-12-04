@@ -64,8 +64,16 @@ INCOMPLETE_CHECKOUT_PAGE = """<!doctype html><html><head><title>Checkout</title>
 <form method="get" action="/place"><button type="submit">Place order</button></form>
 </body></html>"""
 
+# The confirmation arrives five seconds late, like a real retailer under load.
+# A driver that reads the page after a fixed short wait fails this proof.
 PLACED_PAGE = """<!doctype html><html><head><title>Order placed</title></head><body>
-<h1>Thank you!</h1><p>Your order number is FIX-4242.</p><p>Total $75.00</p>
+<h1>Processing your order...</h1><p>Total $75.00</p>
+<script>
+setTimeout(() => {
+  document.body.innerHTML =
+    '<h1>Thank you!</h1><p>Your order number is FIX-4242.</p><p>Total $75.00</p>';
+}, 5000);
+</script>
 </body></html>"""
 
 

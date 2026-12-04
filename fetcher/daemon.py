@@ -388,6 +388,19 @@ PLACE_ORDER_NAMES = [r"place order", r"place your order", r"submit order"]
 CHECKOUT_NAMES = [r"checkout", r"check out", r"proceed to checkout"]
 GUEST_NAMES = [r"continue as guest", r"check out as a guest"]
 
+# A real confirmation can take longer than a fixed wait, and reporting a
+# failure after the order was placed is a false negative on a real purchase.
+CONFIRM_TIMEOUT_S = 45
+CONFIRM_MARKERS = (
+    "thank you",
+    "thanks for your order",
+    "order number",
+    "order confirmed",
+    "order is confirmed",
+    "order placed",
+)
+CONFIRM_URL_MARKERS = ("confirmation", "order-confirmation", "checkout/success")
+
 # What the checkout page still needs before Place Order is safe to click.
 MISSING_FIELDS_JS = """() => {
     const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
@@ -864,10 +877,23 @@ class Daemon:
         if clicked is None:
             return done(AT_PAYMENT, total=total, detail="no place-order control found")
 
-        page.wait_for_timeout(3000)
-        text = page.inner_text("body").lower()
-        step("confirmation", "checked for an order confirmation")
-        if "thank you" in text or "order number" in text or "order confirmed" in text:
+        confirmed = False
+        deadline = time.time() + CONFIRM_TIMEOUT_S
+        while time.time() < deadline:
+            page.wait_for_timeout(500)
+            try:
+                text = page.inner_text("body").lower()
+                url = page.url.lower()
+            except Exception:  # noqa: BLE001 - the page can navigate mid-read
+                continue
+            if any(marker in text for marker in CONFIRM_MARKERS) or any(
+                marker in url for marker in CONFIRM_URL_MARKERS
+            ):
+                confirmed = True
+                break
+
+        step("confirmation", "found a confirmation" if confirmed else "no confirmation after waiting", page)
+        if confirmed:
             return done(COMPLETED, total=total)
         return done(STOPPED_DEVIATION, total=total, detail="no confirmation after placing the order")
 
