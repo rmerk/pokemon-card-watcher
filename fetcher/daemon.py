@@ -83,6 +83,15 @@ PC_STATES = {
     "DISCONTINUED": UNAVAILABLE,
 }
 
+COSTCO_STATES = {
+    "InStock": IN_STOCK,
+    "OutOfStock": OUT_OF_STOCK,
+    "PreOrder": IN_STOCK,
+    "BackOrder": OUT_OF_STOCK,
+    "SoldOut": OUT_OF_STOCK,
+    "Discontinued": UNAVAILABLE,
+}
+
 MAX_POSTS = 30
 STATUS_HREF = re.compile(r"/status/(\d+)")
 
@@ -344,6 +353,51 @@ class BestBuyAdapter(Adapter):
         return availability, states[0].get("displayText"), evidence
 
 
+class CostcoAdapter(Adapter):
+    """Reads the Product JSON-LD on a Costco product page.
+
+    Costco publishes the offer with a price and an availability URL and no
+    seller, because the listing is Costco's own. That JSON-LD is the buy-box
+    signal here; there is no per-SKU gateway like Best Buy's.
+    """
+
+    name = "costco"
+    min_interval_s = 60.0
+
+    def offer(self, page):
+        _, offers = read_product(page)
+        for offer in offers or []:
+            if isinstance(offer, dict) and offer.get("price") is not None:
+                return offer
+        return None
+
+    def observe(self, watch):
+        page = self.page_for(watch)
+        if is_challenge_page(page):
+            return CHALLENGE, None, "challenge interstitial on product page"
+        offer = self.offer(page)
+        if offer is None:
+            return UNKNOWN, None, "no priced offer in the Product JSON-LD"
+        state = str(offer.get("availability") or "").rsplit("/", 1)[-1]
+        availability = COSTCO_STATES.get(state, UNKNOWN)
+        return availability, state or None, f"availability={state} price={offer.get('price')}"
+
+    def jsonld(self, watch, page):
+        """Costco's offer has no seller, so the price is the first priced offer."""
+        cache = self.daemon.jsonld_cache.setdefault(watch["id"], {})
+        age = time.time() - cache.get("at", 0)
+        if cache.get("at") and age < self.jsonld_ttl_s:
+            return cache["name"], cache["price"]
+        name, _ = read_product(page)
+        offer = self.offer(page)
+        try:
+            price = float(offer["price"]) if offer is not None else None
+        except (TypeError, ValueError):
+            price = None
+        cache.update({"at": time.time(), "name": name, "price": price})
+        return name, price
+
+
 class PokemonCenterAdapter(Adapter):
     """Reads Pokemon Center's offer availability endpoint.
 
@@ -425,6 +479,7 @@ class PokemonCenterAdapter(Adapter):
 
 ADAPTERS = {
     BestBuyAdapter.name: BestBuyAdapter,
+    CostcoAdapter.name: CostcoAdapter,
     PokemonCenterAdapter.name: PokemonCenterAdapter,
     FixtureAdapter.name: FixtureAdapter,
 }
@@ -739,6 +794,8 @@ class Daemon:
             self.search_pages[url] = page
         page.goto(url, wait_until="domcontentloaded", timeout=45_000)
         page.wait_for_timeout(SEARCH_WAIT_MS)
+        if is_challenge_page(page):
+            raise ValueError("search page is a bot challenge")
         title = (page.title() or "").strip()
         if title == "" or len(page.content()) < MIN_SEARCH_HTML:
             raise ValueError("search page did not load")

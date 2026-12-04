@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-export const RETAILERS = Object.freeze(['bestbuy', 'pokemoncenter']);
+export const RETAILERS = Object.freeze(['bestbuy', 'costco', 'pokemoncenter']);
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
