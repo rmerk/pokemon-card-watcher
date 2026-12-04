@@ -121,7 +121,7 @@ export async function runLeadFeed({
     posts = await fetchPosts();
   } catch (err) {
     log(`Lead fetch failed: ${err?.message ?? err}`);
-    return;
+    return { failed: true };
   }
 
   const matching = selectNewPosts(posts, [...seen, ...notified], keywords);
@@ -138,16 +138,27 @@ export async function runLeadFeed({
     }
   } else {
     for (const post of matching) {
-      await notifier({ checkedAt: now(), keyword: matchKeyword(post.text, keywords), post });
+      try {
+        await notifier({ checkedAt: now(), keyword: matchKeyword(post.text, keywords), post });
+      } catch (err) {
+        log(`lead notification failed: ${err?.message ?? err}`);
+        return { failed: true };
+      }
       notified.add(post.id);
     }
   }
 
-  await writeJsonAtomic(statePath, {
-    seen: capSeen(
-      [...posts.map((post) => post.id), ...seen],
-      posts.map((post) => post.id),
-    ),
-  });
+  try {
+    await writeJsonAtomic(statePath, {
+      seen: capSeen(
+        [...posts.map((post) => post.id), ...seen],
+        posts.map((post) => post.id),
+      ),
+    });
+  } catch (err) {
+    log(`Lead state save failed: ${err?.message ?? err}`);
+    return { failed: true };
+  }
   notified.clear();
+  return { failed: false };
 }

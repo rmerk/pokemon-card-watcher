@@ -281,7 +281,7 @@ export async function main() {
     ? async () => {
         if (Date.now() - lastLeadAt < config.leadsIntervalSec * 1000) return;
         lastLeadAt = Date.now();
-        await runLeadFeed({
+        const result = await runLeadFeed({
           fetchPosts: async () => parseLeadPosts({ ok: true, posts: await daemon.leads(config.leadsUrl) }),
           notifier: async (lead) => {
             await notifyLead(lead);
@@ -291,13 +291,14 @@ export async function main() {
           keywords: config.leadsKeywords,
           notified: leadNotified,
         });
+        if (result.failed) throw new Error('lead feed failed');
       }
     : null;
 
   const searchCheck =
     config.searchesEnabled && searches.length > 0
-      ? () =>
-          runSearchFeed({
+      ? async () => {
+          const result = await runSearchFeed({
             searches,
             fetchProducts: async (entry) =>
               parseSearchProducts({ ok: true, products: await daemon.search(entry.url) }),
@@ -306,7 +307,9 @@ export async function main() {
               textSearch(match);
             },
             statePath: config.searchesStatePath,
-          })
+          });
+          if (result.failed) throw new Error('search feed failed');
+        }
       : null;
 
   try {

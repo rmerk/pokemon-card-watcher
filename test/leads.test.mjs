@@ -288,7 +288,8 @@ test('a failed lead-state save does not re-notify the same posts', async (t) => 
     });
 
   await chmod(dir, 0o500);
-  await assert.rejects(run(), /EACCES/);
+  const failed = await run();
+  assert.equal(failed.failed, true);
   await chmod(dir, 0o700);
   await run();
 
