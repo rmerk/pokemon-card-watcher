@@ -439,10 +439,17 @@ HOLD_SIGNALS_JS = """() => {
 }"""
 
 
+class SeatCooldown(RuntimeError):
+    """The browser is waiting out a CloakBrowser seat before it can start."""
+
+
 class Daemon:
+    LAUNCH_RETRY_S = 30.0
+
     def __init__(self, headless=True):
         self.headless = headless
         self.context = None
+        self.launch_failed_at = 0.0
         self.pages = {}
         self.cache = {}
         self.backoff = {}
@@ -456,10 +463,21 @@ class Daemon:
     def start(self):
         if self.context is not None:
             return
+        # CloakBrowser allows one session and frees a seat a few minutes after
+        # the holder goes away. Retrying the launch every tick hammers the
+        # license server and keeps failing, so a failure buys a cooldown.
+        if time.time() - self.launch_failed_at < self.LAUNCH_RETRY_S:
+            raise SeatCooldown("browser launch is waiting out a seat cooldown")
         os.makedirs(PROFILE, exist_ok=True)
         clear_stale_lock(PROFILE)
         log(f"launching browser (profile {PROFILE})")
-        self.context = launch_persistent_context(PROFILE, headless=self.headless, humanize=True)
+        try:
+            self.context = launch_persistent_context(
+                PROFILE, headless=self.headless, humanize=True
+            )
+        except Exception:
+            self.launch_failed_at = time.time()
+            raise
         self.pages.clear()
 
     def stop(self):
@@ -516,6 +534,9 @@ class Daemon:
         started = time.time()
         try:
             availability, display, evidence = adapter.observe(watch)
+        except SeatCooldown as err:
+            log(f"{watch['id']}: {err}")
+            availability, display, evidence = ERROR, None, str(err)
         except Exception as err:  # noqa: BLE001 - every failure is one observation
             log(f"{watch['id']}: {err}")
             traceback.print_exc(file=sys.stderr)
@@ -856,7 +877,12 @@ def main():
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
 
-    daemon.start()
+    # A browser that will not start is one bad observation, not a reason to
+    # exit: the poller would respawn the process into the same failure.
+    try:
+        daemon.start()
+    except Exception as err:  # noqa: BLE001 - requests report the failure
+        log(f"browser did not start: {err}")
     print(json.dumps({"type": "ready"}), flush=True)
 
     for line in sys.stdin:

@@ -67,6 +67,14 @@ Best Buy answers a buy-box check in about 170ms. Pokemon Center is held to one r
 
 ## Holding a place in a queue
 
+The watcher holds the only CloakBrowser session, so pause it first. `resume` puts it back:
+
+```sh
+npm run pause
+npm run hold -- pc-upc-day
+npm run resume
+```
+
 Pokemon Center puts a drop behind a waiting room, and a reload forfeits the place. The hold command keeps one page open and reads it without navigating:
 
 ```sh
@@ -77,7 +85,7 @@ It prints each position change and returns when the page admits the session. It 
 
 ## Buying an item
 
-An order only runs against a written intent. Create `intents/<name>.json`:
+Pause the watcher first, for the same reason. An order only runs against a written intent. Create `intents/<name>.json`:
 
 ```json
 {

@@ -9,6 +9,8 @@
   "scripts": {
     "poll": "node --env-file-if-exists=.env src/poll.mjs",
     "once": "node --env-file-if-exists=.env src/poll.mjs --once",
+    "pause": "launchctl bootout gui/$(id -u)/com.rchoi.pokemon-card-watcher || true",
+    "resume": "launchctl bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/com.rchoi.pokemon-card-watcher.plist",
     "hold": "node --env-file-if-exists=.env src/hold-cli.mjs",
     "signin": "node --env-file-if-exists=.env src/signin.mjs",
     "buy": "node --env-file-if-exists=.env src/buy.mjs",
