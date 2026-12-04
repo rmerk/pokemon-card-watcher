@@ -109,11 +109,16 @@ export async function runPoller({
   let attempted = 0;
   let failed = 0;
   let feedFailed = false;
+  let stateFailed = false;
+  let savePending = false;
 
   for (let i = 0; i < iterations; i++) {
     const cycleStart = now();
     const isLast = i + 1 >= iterations;
     let dirty = false;
+    const nextWatches = { ...state.watches };
+    const pending = [];
+    const blindPending = [];
 
     const results = await Promise.all(
       watchlist.map(async (watch) => {
@@ -138,11 +143,7 @@ export async function runPoller({
 
       const notify = notifyFor(kind, previous, observation);
       if (notify !== null) {
-        try {
-          await notifier({ previous, next: observation, kind: notify });
-        } catch (err) {
-          log(`notification failed for ${watch.label}: ${err?.message ?? err}`);
-        }
+        pending.push({ watch, previous, next: observation, kind: notify });
       }
 
       // Blind streaks get one alert, then stay quiet until sight returns.
@@ -151,11 +152,7 @@ export async function runPoller({
         blindStreak.set(watch.id, streak);
         if (streak === blindAlertAfter && !blindAlerted.has(watch.id)) {
           blindAlerted.add(watch.id);
-          try {
-            await notifier({ previous, next: observation, kind: 'blind' });
-          } catch (err) {
-            log(`blind alert failed for ${watch.label}: ${err?.message ?? err}`);
-          }
+          blindPending.push({ watch, previous, next: observation, kind: 'blind' });
         }
       } else {
         blindStreak.set(watch.id, 0);
@@ -163,12 +160,43 @@ export async function runPoller({
       }
 
       if (kind !== 'unchanged') {
-        state.watches[watch.id] = observation;
+        nextWatches[watch.id] = observation;
         dirty = true;
       }
     }
 
-    if (dirty) await writeJsonAtomic(statePath, state);
+    // The persisted observation is the gate for a transition alert. Save first,
+    // then deliver what the save recorded. A failed save keeps the old in-memory
+    // state, suppresses this cycle's transitions, and retries next cycle, which
+    // re-detects them against the still-persisted previous state.
+    if (dirty || savePending) {
+      try {
+        await writeJsonAtomic(statePath, { ...state, watches: nextWatches });
+        state.watches = nextWatches;
+        savePending = false;
+      } catch (err) {
+        stateFailed = true;
+        savePending = true;
+        pending.length = 0;
+        log(`state save failed: ${err?.message ?? err}`);
+      }
+    }
+
+    for (const change of pending) {
+      try {
+        await notifier(change);
+      } catch (err) {
+        log(`notification failed for ${change.watch.label}: ${err?.message ?? err}`);
+      }
+    }
+
+    for (const change of blindPending) {
+      try {
+        await notifier(change);
+      } catch (err) {
+        log(`blind alert failed for ${change.watch.label}: ${err?.message ?? err}`);
+      }
+    }
 
     if (searchCheck !== null) {
       const at = now();
@@ -198,7 +226,7 @@ export async function runPoller({
     }
   }
 
-  return { attempted, failed, feedFailed };
+  return { attempted, failed, feedFailed, stateFailed };
 }
 
 async function requireFile(label, path) {
@@ -336,6 +364,9 @@ export async function main() {
     }
     if (once && summary.feedFailed) {
       throw new Error('A feed check failed');
+    }
+    if (once && summary.stateFailed) {
+      throw new Error('A state save failed');
     }
   } finally {
     await daemon.close();
