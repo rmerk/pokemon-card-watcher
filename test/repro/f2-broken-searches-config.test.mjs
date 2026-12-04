@@ -92,6 +92,7 @@ async function runPoll(t, { searchesJson, searchProducts = [] }) {
       POKE_MAC_NOTIFY: '0',
       POKE_IMESSAGE_TO: '',
       POKE_TICK_MS: '500',
+      POKE_SEARCHES_ENABLED: '1',
       POKE_SEARCHES_INTERVAL_SEC: '60',
       POKE_HEADLESS: '1',
     },

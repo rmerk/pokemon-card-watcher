@@ -505,6 +505,57 @@ test('a changed price ceiling re-seeds the entry without notifying', async (t) =
   assert.deepEqual(saved.matches, [ETB]);
 });
 
+test('a seen list that omits a URL in matches does not re-notify it', async (t) => {
+  const statePath = await tempStatePath(t);
+  await writeFile(
+    statePath,
+    JSON.stringify({ searches: { [SEARCH_URL]: record([UPC], { seen: [] }) } }),
+  );
+  const notified = [];
+
+  await feed({ statePath, products: [UPC], notifier: (match) => notified.push(match) });
+
+  assert.deepEqual(notified, []);
+  const saved = (await readState(statePath)).searches[SEARCH_URL];
+  assert.deepEqual(saved.seen, [UPC.url]);
+});
+
+test('a changed config with a zero-card render does not save an empty generation', async (t) => {
+  const statePath = await tempStatePath(t);
+  await writeFile(statePath, JSON.stringify({ searches: { [SEARCH_URL]: record([UPC]) } }));
+  const changed = { ...SEARCH, maxPrice: 200 };
+  const logs = [];
+
+  await runSearchFeed({
+    searches: [changed],
+    fetchProducts: async () => [],
+    notifier: () => {},
+    statePath,
+    log: (line) => logs.push(line),
+    now: () => CHECKED_AT,
+  });
+
+  const kept = (await readState(statePath)).searches[SEARCH_URL];
+  assert.deepEqual(kept.matches, [UPC], 'a zero-card render replaced the saved matches');
+  assert.equal(kept.maxPrice, SEARCH.maxPrice, 'a zero-card render replaced the saved config');
+  assert.ok(logs.some((line) => line.includes('no cards')), logs.join('\n'));
+
+  const notified = [];
+  await runSearchFeed({
+    searches: [changed],
+    fetchProducts: async () => [UPC],
+    notifier: (match) => notified.push(match),
+    statePath,
+    log: () => {},
+    now: () => CHECKED_AT,
+  });
+
+  assert.deepEqual(notified, []);
+  const saved = (await readState(statePath)).searches[SEARCH_URL];
+  assert.equal(saved.maxPrice, 200);
+  assert.deepEqual(saved.seen, [UPC.url]);
+});
+
 test('a corrupt search state file fails loudly and is left untouched', async (t) => {
   const statePath = await tempStatePath(t);
   const corrupt = '{';

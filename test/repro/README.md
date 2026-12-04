@@ -22,5 +22,5 @@ node --test test/repro/f1-corrupt-search-state.test.mjs
 Run all of them:
 
 ```
-node --test test/repro/
+node --test 'test/repro/*.test.mjs'
 ```
