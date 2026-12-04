@@ -164,15 +164,29 @@ export function startDaemon({
       return request({ op: 'restart' });
     },
     async close() {
-      closed = true;
-      if (child !== null) {
+      const proc = child;
+      let quitSent = false;
+      if (proc !== null) {
         try {
           await request({ op: 'quit' });
+          quitSent = true;
         } catch {
           // The process may already be gone; closing stdin still ends it.
         }
-        child?.stdin.end();
+        proc.stdin.end();
+        if (quitSent && proc.exitCode === null && proc.signalCode === null) {
+          // The daemon closes the browser after replying. Wait for it to exit,
+          // because a browser that is still open holds the CloakBrowser seat.
+          await new Promise((resolve) => {
+            const timer = setTimeout(resolve, 15_000);
+            proc.once('exit', () => {
+              clearTimeout(timer);
+              resolve();
+            });
+          });
+        }
       }
+      closed = true;
       reader?.close();
       stderrReader?.close();
     },

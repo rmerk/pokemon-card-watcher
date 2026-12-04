@@ -64,7 +64,7 @@ Against the live pages on 2026-12-04, five watches:
 - Steady state, all five watches: 346 to 889 milliseconds per pass.
 - Per observation: p50 218ms, p95 671ms.
 
-Best Buy answers a buy-box check in about 170ms. Pokemon Center is held to one request every 60 seconds, and falls back to the availability label on the page when its status endpoint is challenged.
+Best Buy answers a buy-box check in about 170ms. Pokemon Center is held to one request every 120 seconds, and falls back to the availability label on the page when its status endpoint is challenged.
 
 ## Holding a place in a queue
 
@@ -76,13 +76,13 @@ npm run hold -- pc-upc-day
 npm run resume
 ```
 
-Pokemon Center puts a drop behind a waiting room, and a reload forfeits the place. The hold command keeps one page open and reads it without navigating:
+`pause` sends the poller a SIGTERM, which closes the browser before the command returns. A killed session would hold the seat for about four minutes, so this is what makes a hold start immediately.
 
-```sh
-npm run hold -- pc-upc-day
-```
+Pokemon Center puts a drop behind a waiting room, and a reload forfeits the place. The hold command keeps one page open and reads it without navigating.
 
 It prints each position change and returns when the page admits the session. It never reloads and never opens a second session, because CloakBrowser allows one.
+
+`npm run prove:hold` proves that against a local fixture waiting room that admits itself after six seconds. It asserts the states run `QUEUED` to `ADMITTED` and that the fixture served exactly one page request, so a reload would fail the proof.
 
 ## Buying an item
 

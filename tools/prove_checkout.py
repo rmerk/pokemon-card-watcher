@@ -18,8 +18,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DAEMON = os.path.join(ROOT, "fetcher", "daemon.py")
 
 CART = {"items": 0}
 ORDERS = []
@@ -124,7 +124,7 @@ def main():
     }
 
     proc = subprocess.Popen(
-        [sys.executable, "-I", os.path.join(HERE, "daemon.py")],
+        [sys.executable, "-I", DAEMON],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,

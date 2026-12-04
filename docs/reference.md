@@ -82,7 +82,7 @@ GET /tpci-ecommweb-api/product/status/<offerId>
 
 Pokemon Center answers the status endpoint with a DataDome challenge under repeated calls. On 2026-12-04 it returned a captcha redirect for the status call while serving the product page normally, with `$179.99 UNAVAILABLE` rendered next to the product name. The adapter therefore falls back to the page: it reloads once and reads the label a customer sees, mapping `Add to Cart` and `Add to Bag` to `IN_STOCK`, `Sold Out` and `Out of Stock` to `OUT_OF_STOCK`, and `Unavailable` and `Coming Soon` to `UNAVAILABLE`. The evidence string says which signal answered.
 
-The label match is ordered, because "unavailable" contains "available" and a dead listing must never read as in stock. A page load is heavier than the API call, so the watch asks for one every 60 seconds.
+The label match is ordered, because "unavailable" contains "available" and a dead listing must never read as in stock. A page load is heavier than the API call, so the watch asks for one every 120 seconds.
 
 ## Change detection
 
@@ -110,6 +110,8 @@ A watch that stays blind for `POKE_BLIND_ALERT_AFTER` consecutive checks alerts 
 | `CHALLENGE` | A DataDome challenge is showing. |
 | `UNAVAILABLE` | The page says the item is gone. |
 | `UNKNOWN` | None of the above. |
+
+`npm run prove:hold` drives the hold against a local fixture waiting room that admits itself after six seconds. It asserts the run is `QUEUED` then `ADMITTED`, and that the fixture served exactly one page request, so any reload fails the proof. The fixture also proves the classifier does not confuse a short product page with a challenge stub.
 
 ## Checkout
 
@@ -208,8 +210,8 @@ A dead daemon is respawned on the next request. A request in flight when the dae
 
 ## Limits
 
-- **One browser seat.** CloakBrowser allows one session, and a killed session holds its seat for about four minutes. The daemon is the only browser user, and the lead feed runs through it. A crash costs up to four minutes of blindness.
-- **Pokemon Center rate-limits.** Repeated calls produce a DataDome challenge. The status endpoint can be blocked while the page still loads, which is why the page label is the fallback. A challenge doubles the wait, up to sixteen times the base (about sixteen minutes at a 60 second base), and one clean read resets it, because retrying at the base interval keeps the block alive. Detection there cannot be faster than the challenge allows; the queue is the mechanism that makes a drop winnable.
+- **One browser seat.** CloakBrowser allows one session, and a killed session holds its seat for about four minutes. The daemon is the only browser user, and the lead feed runs through it. `npm run pause` closes the browser cleanly before it returns, so a hold or a buy can start immediately; a crash costs up to four minutes of blindness.
+- **Pokemon Center rate-limits.** Repeated calls produce a DataDome challenge. The status endpoint can be blocked while the page still loads, which is why the page label is the fallback. A challenge doubles the wait, up to sixteen times the base (about 32 minutes at a 120 second base), and one clean read resets it, because retrying at the base interval keeps the block alive. Detection there cannot be faster than the challenge allows; the queue is the mechanism that makes a drop winnable.
 - **Best Buy has no first-party 30th UPC listing.** All seven 30th Celebration Ultra-Premium Collection pages are marketplace-only, with resellers from $389 to $1399 against a $179.99 MSRP. The watch entries stay because a first-party listing would appear as a `Best Buy` offer on one of them.
 - **Best Buy's first-party seller string** is assumed to be `Best Buy`. It has not been observed on a 30th UPC listing because none has carried a first-party offer.
 - **The final click needs a stored login.** The driver stops at a sign-in wall and reports `NEEDS_LOGIN`. Run `npm run signin -- <retailer>` once so the profile holds a session; without it an armed order can never reach Place Order.

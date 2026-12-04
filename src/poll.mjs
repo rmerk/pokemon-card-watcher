@@ -208,6 +208,20 @@ export async function main() {
     log: console.log,
   });
 
+  // launchd stops the job with SIGTERM. Close the browser before exiting,
+  // because a killed session holds the CloakBrowser seat for minutes and the
+  // hold that comes next needs it.
+  let stopping = false;
+  const stop = async (signal) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`received ${signal}, closing the browser`);
+    await daemon.close();
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void stop('SIGTERM'));
+  process.on('SIGINT', () => void stop('SIGINT'));
+
   const notifyChange = makeNotifier({ macNotify: config.macNotify });
   const textLive = makeLiveTexter({ to: config.imessageTo });
   const notifyLead = makeLeadNotifier({ macNotify: config.macNotify });

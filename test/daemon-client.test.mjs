@@ -160,6 +160,13 @@ test('a request times out when the daemon never answers', async (t) => {
   }
 });
 
+test('close does not wait for a daemon that never answers', async (t) => {
+  const client = clientFor(await fakeDaemonPath(t, 'silent'), { timeoutMs: 50 });
+  const started = Date.now();
+  await client.close();
+  assert.ok(Date.now() - started < 2000, 'close waited for a silent daemon');
+});
+
 test('a request after close is refused', async (t) => {
   const client = clientFor(await fakeDaemonPath(t));
   await client.close();

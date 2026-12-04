@@ -9,13 +9,14 @@
   "scripts": {
     "poll": "node --env-file-if-exists=.env src/poll.mjs",
     "once": "node --env-file-if-exists=.env src/poll.mjs --once",
-    "pause": "launchctl bootout gui/$(id -u)/com.rchoi.pokemon-card-watcher || true",
+    "pause": "launchctl kill SIGTERM gui/$(id -u)/com.rchoi.pokemon-card-watcher 2>/dev/null || true; i=0; while [ $i -lt 60 ] && pgrep -f 'src/poll[.]mjs' >/dev/null; do sleep 0.5; i=$((i+1)); done; launchctl bootout gui/$(id -u)/com.rchoi.pokemon-card-watcher || true",
     "resume": "launchctl bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/com.rchoi.pokemon-card-watcher.plist",
     "hold": "node --env-file-if-exists=.env src/hold-cli.mjs",
     "signin": "node --env-file-if-exists=.env src/signin.mjs",
     "buy": "node --env-file-if-exists=.env src/buy.mjs",
-    "prove": "${CLOAKBROWSER_PYTHON:-$HOME/.local/share/uv/tools/cloakbrowser/bin/python} -I fetcher/prove_checkout.py",
-    "prove:guard": "${CLOAKBROWSER_PYTHON:-$HOME/.local/share/uv/tools/cloakbrowser/bin/python} -I fetcher/prove_checkout.py --incomplete",
+    "prove": "${CLOAKBROWSER_PYTHON:-$HOME/.local/share/uv/tools/cloakbrowser/bin/python} -I tools/prove_checkout.py",
+    "prove:guard": "${CLOAKBROWSER_PYTHON:-$HOME/.local/share/uv/tools/cloakbrowser/bin/python} -I tools/prove_checkout.py --incomplete",
+    "prove:hold": "node tools/prove_hold.mjs",
     "test": "node --test"
   }
 }
