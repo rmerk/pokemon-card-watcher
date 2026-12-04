@@ -259,6 +259,7 @@ test('the first check of a search seeds it silently and saves the record', async
         keywords: ['30th'],
         maxPrice: 179.99,
         matches: [UPC],
+        seen: [UPC.url],
       },
     },
   });
@@ -310,6 +311,11 @@ test('a match already in the previous record stays silent on the next run', asyn
   await feed({ statePath, products: [UPC, ETB], notifier: (match) => notified.push(match) });
 
   assert.deepEqual(notified, []);
+  assert.deepEqual(
+    (await readState(statePath)).searches[SEARCH_URL].seen,
+    [UPC.url, ETB.url],
+    'an old record without seen derives it from its matches',
+  );
 });
 
 test('a match that disappears is dropped without a notification', async (t) => {

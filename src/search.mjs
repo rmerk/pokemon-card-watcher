@@ -155,7 +155,9 @@ function isSearchRecord(value) {
     value.keywords.every((keyword) => typeof keyword === 'string') &&
     (value.maxPrice === null || (typeof value.maxPrice === 'number' && Number.isFinite(value.maxPrice))) &&
     Array.isArray(value.matches) &&
-    value.matches.every(isMatch)
+    value.matches.every(isMatch) &&
+    (value.seen === undefined ||
+      (Array.isArray(value.seen) && value.seen.every((url) => typeof url === 'string')))
   );
 }
 
@@ -253,15 +255,18 @@ export async function runSearchFeed({
       continue;
     }
 
+    let seen;
     if (previous === undefined) {
       log(`No search state for ${entry.label}. Seeding it from this check without a notification.`);
+      seen = matches.map((match) => match.url);
     } else if (changed) {
       log(`Search entry for ${entry.label} changed. Re-seeding it without a notification.`);
+      seen = matches.map((match) => match.url);
     } else {
-      const seen = new Set(previous.matches.map((match) => match.url));
+      const seenUrls = new Set(previous.seen ?? previous.matches.map((match) => match.url));
       let notifyFailed = false;
       for (const product of matches) {
-        if (seen.has(product.url)) continue;
+        if (seenUrls.has(product.url)) continue;
         try {
           await notifier({ checkedAt, entry, product });
         } catch (err) {
@@ -270,8 +275,10 @@ export async function runSearchFeed({
           log(`search notification failed for ${entry.label}: ${err?.message ?? err}`);
           break;
         }
+        seenUrls.add(product.url);
       }
       if (notifyFailed) continue;
+      seen = [...seenUrls];
     }
 
     state[entry.url] = {
@@ -280,6 +287,7 @@ export async function runSearchFeed({
       keywords: entry.keywords,
       maxPrice: entry.maxPrice,
       matches,
+      seen,
     };
     try {
       await writeJsonAtomic(statePath, { searches: state });
