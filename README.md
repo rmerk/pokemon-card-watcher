@@ -79,7 +79,7 @@ Against the live pages on 2026-12-04, five of the six watches:
 - Steady state, all five measured watches: 346 to 889 milliseconds per pass.
 - Per observation: p50 218ms, p95 671ms.
 
-Best Buy answers a buy-box check in about 170ms. Pokemon Center is held to one request every 120 seconds, and falls back to the availability label on the page when its status endpoint is challenged. The Costco watch answers in about 0.7 seconds.
+Best Buy answers a buy-box check in about 170ms. Pokemon Center is held to one request every 30 minutes, and its watch stops at the first challenge until the daemon restarts. The Costco watch answers in about 0.7 seconds.
 
 ## Holding a place in a queue
 

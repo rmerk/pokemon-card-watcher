@@ -7,7 +7,7 @@
     "offerId": "qgqvblbrgawtcmbugq4c2mjsge=",
     "seller": "Pokémon Center",
     "maxPrice": 179.99,
-    "minIntervalSec": 120
+    "minIntervalSec": 1800
   },
   {
     "id": "costco-upc-2pack",

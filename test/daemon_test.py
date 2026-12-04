@@ -278,5 +278,82 @@ class ChallengeHtmlTest(unittest.TestCase):
         self.assertFalse(daemon.is_challenge_html(html))
 
 
+PC_WATCH = {
+    "id": "pc-upc-day",
+    "url": "https://www.pokemoncenter.com/product/10-10448-121",
+    "retailer": "pokemoncenter",
+    "offerId": "offer=",
+    "seller": "Pok\u00e9mon Center",
+    "maxPrice": 179.99,
+}
+
+
+class PokemonCenterPage(FakePage):
+    """Answers the status fetch from the server dict and counts the calls."""
+
+    def __init__(self, server):
+        super().__init__(server)
+        self.status_calls = 0
+        self.reloads = 0
+
+    def evaluate(self, js, *args):
+        if "fetch(" in js:
+            self.status_calls += 1
+            return self.server["status"]
+        return False
+
+    def reload(self, **kwargs):
+        self.reloads += 1
+
+
+class PokemonCenterHaltTest(unittest.TestCase):
+    def watcher(self, server):
+        page = PokemonCenterPage(server)
+        watcher = daemon.Daemon(headless=True)
+        watcher.start = lambda: None
+        watcher.context = FakeContext(page)
+        watcher.pages = {}
+        return watcher, page
+
+    def test_a_challenge_stops_the_watch_without_a_reload(self):
+        server = {
+            "html": "<html><head><title>Pokemon Center</title></head></html>",
+            "status": {"status": 403, "body": "https://geo.captcha-delivery.com/captcha"},
+        }
+        watcher, page = self.watcher(server)
+        first = watcher.observe(PC_WATCH)
+        self.assertEqual(first["availability"], daemon.CHALLENGE)
+        self.assertIn("stopped until restart", first["evidence"])
+
+        # Even once the block lifts and the interval passes, the halted watch
+        # makes no further request until the daemon restarts.
+        server["status"] = {
+            "status": 200,
+            "body": json.dumps({"_availability": [{"state": "AVAILABLE"}]}),
+        }
+        watcher.cache["pc-upc-day"]["at"] = 0
+        second = watcher.observe(PC_WATCH)
+        self.assertEqual(second["availability"], daemon.CHALLENGE)
+        self.assertTrue(second["cached"])
+        self.assertEqual(page.status_calls, 1)
+        self.assertEqual(page.reloads, 0)
+
+    def test_a_clean_read_waits_thirty_minutes(self):
+        server = {
+            "html": "<html><head><title>Pokemon Center</title></head></html>",
+            "status": {
+                "status": 200,
+                "body": json.dumps({"_availability": [{"state": "NOT_AVAILABLE"}]}),
+            },
+        }
+        watcher, page = self.watcher(server)
+        self.assertEqual(watcher.observe(PC_WATCH)["availability"], daemon.OUT_OF_STOCK)
+        watcher.cache["pc-upc-day"]["at"] -= 1799
+        self.assertTrue(watcher.observe(PC_WATCH)["cached"])
+        watcher.cache["pc-upc-day"]["at"] -= 2
+        self.assertFalse(watcher.observe(PC_WATCH)["cached"])
+        self.assertEqual(page.status_calls, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
