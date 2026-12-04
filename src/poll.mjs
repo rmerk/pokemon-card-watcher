@@ -26,8 +26,7 @@ function isStateFile(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   if (value.version !== STATE_VERSION) return false;
   const watches = value.watches;
-  if (watches === null || typeof watches !== 'object' || Array.isArray(watches)) return false;
-  return Object.entries(watches).every(([id, entry]) => isObservationState(entry, id));
+  return watches !== null && typeof watches === 'object' && !Array.isArray(watches);
 }
 
 async function loadState(path, log) {
@@ -35,7 +34,7 @@ async function loadState(path, log) {
   try {
     text = await readFile(path, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return { version: STATE_VERSION, watches: {} };
+    if (err.code === 'ENOENT') return { state: { version: STATE_VERSION, watches: {} }, dropped: 0 };
     throw new Error(`Cannot read state file ${path}: ${err.message}`);
   }
 
@@ -45,11 +44,28 @@ async function loadState(path, log) {
   } catch (err) {
     throw new Error(`State file ${path} is not valid JSON: ${err.message}. Fix or delete it.`);
   }
-  if (!isStateFile(value)) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value) || value.version !== STATE_VERSION) {
     log(`State file ${path} is from an older layout. Reseeding it.`);
-    return { version: STATE_VERSION, watches: {} };
+    return { state: { version: STATE_VERSION, watches: {} }, dropped: 0 };
   }
-  return value;
+  if (!isStateFile(value)) {
+    log(`State file ${path} does not hold watch state. Reseeding it.`);
+    return { state: { version: STATE_VERSION, watches: {} }, dropped: 0 };
+  }
+
+  // One bad entry must not discard every watch's state. Keep what validates,
+  // name what does not, and let the caller persist the cleaned file.
+  const watches = {};
+  let dropped = 0;
+  for (const [id, entry] of Object.entries(value.watches)) {
+    if (isObservationState(entry, id)) {
+      watches[id] = entry;
+    } else {
+      dropped += 1;
+      log(`State file ${path} dropped the entry for ${id}: it is not a valid observation.`);
+    }
+  }
+  return { state: { ...value, watches }, dropped };
 }
 
 // Decide whether a transition deserves the user's attention. A change alerts
@@ -102,7 +118,7 @@ export async function runPoller({
   now = () => Date.now(),
   log = console.log,
 }) {
-  const state = await loadState(statePath, log);
+  const { state, dropped } = await loadState(statePath, log);
   const blindStreak = new Map();
   const blindAlerted = new Set();
   let lastSearchAt = -Infinity;
@@ -110,7 +126,8 @@ export async function runPoller({
   let failed = 0;
   let feedFailed = false;
   let stateFailed = false;
-  let savePending = false;
+  // A cleaned state file still needs one save even when no observation changes.
+  let savePending = dropped > 0;
 
   for (let i = 0; i < iterations; i++) {
     const cycleStart = now();
