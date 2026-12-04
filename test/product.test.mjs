@@ -84,6 +84,10 @@ test('isBuyable rejects an in-stock state with no first-party price', () => {
   assert.equal(isBuyable(observation({ price: null })), false);
 });
 
+test('isBuyable rejects a zero price', () => {
+  assert.equal(isBuyable(observation({ price: 0 })), false);
+});
+
 test('isBuyable rejects every non-purchasable state', () => {
   for (const availability of [
     AVAILABILITY.OUT_OF_STOCK,

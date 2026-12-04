@@ -72,6 +72,53 @@ WATCH = {
     "maxPrice": 287.99,
 }
 
+BUNDLE = "Pokemon TCG: 30th Celebration Ultra-Premium Collection, 2-Pack Day & Night"
+ETB = "Pokemon TCG: 30th Celebration Elite Trainer Box"
+SKU_WATCH = {**WATCH, "sku": "2007501"}
+
+
+def offer(price, availability="InStock", seller=None, condition=None):
+    value = {
+        "@type": "Offer",
+        "price": price,
+        "priceCurrency": "USD",
+        "availability": f"https://schema.org/{availability}",
+    }
+    if seller is not None:
+        value["seller"] = {"@type": "Organization", "name": seller}
+    if condition is not None:
+        value["itemCondition"] = f"https://schema.org/{condition}"
+    return value
+
+
+def product_block(name, offers, sku=None):
+    block = {
+        "@context": "https://schema.org",
+        "@type": "Product",
+        "name": name,
+        "offers": offers,
+    }
+    if sku is not None:
+        block["sku"] = sku
+    return block
+
+
+def page_html(*blocks):
+    scripts = "".join(
+        f'<script type="application/ld+json">{json.dumps(block)}</script>'
+        for block in blocks
+    )
+    return f"<html><head><title>Costco</title>{scripts}</head><body>product page</body></html>"
+
+
+def observe(html, watch=WATCH):
+    page = FakePage({"html": html})
+    watcher = daemon.Daemon(headless=True)
+    watcher.start = lambda: None
+    watcher.context = FakeContext(page)
+    watcher.pages = {}
+    return watcher.observe(watch)
+
 
 class CostcoObserveTest(unittest.TestCase):
     def test_a_restock_after_the_first_check_reads_the_fresh_page(self):
@@ -91,6 +138,119 @@ class CostcoObserveTest(unittest.TestCase):
         self.assertEqual(first["availability"], daemon.OUT_OF_STOCK)
         self.assertEqual(second["availability"], daemon.IN_STOCK)
         self.assertEqual(page.gotos, 3)
+
+
+class CostcoOfferSelectionTest(unittest.TestCase):
+    def test_a_marketplace_only_offer_is_not_a_costco_offer(self):
+        html = page_html(product_block(BUNDLE, [offer(250, seller="TCG Reseller")]))
+        result = observe(html)
+
+        self.assertEqual(result["availability"], daemon.UNKNOWN)
+        self.assertIsNone(result["price"])
+
+    def test_a_marketplace_offer_does_not_hide_a_later_costco_offer(self):
+        html = page_html(
+            product_block(
+                BUNDLE,
+                [
+                    offer(250, seller="TCG Reseller"),
+                    offer(287.99, availability="OutOfStock", seller="Costco"),
+                ],
+            )
+        )
+        result = observe(html)
+
+        self.assertEqual(result["availability"], daemon.OUT_OF_STOCK)
+        self.assertEqual(result["price"], 287.99)
+
+    def test_a_used_offer_does_not_hide_a_later_costco_offer(self):
+        html = page_html(
+            product_block(
+                BUNDLE,
+                [
+                    offer(199.99, seller="Costco", condition="UsedCondition"),
+                    offer(287.99, availability="OutOfStock", seller="Costco"),
+                ],
+            )
+        )
+        result = observe(html)
+
+        self.assertEqual(result["availability"], daemon.OUT_OF_STOCK)
+        self.assertEqual(result["price"], 287.99)
+
+    def test_an_in_store_offer_does_not_hide_a_buyable_offer(self):
+        html = page_html(
+            product_block(
+                BUNDLE,
+                [
+                    offer(250, availability="InStoreOnly", seller="Costco"),
+                    offer(287.99, availability="InStock", seller="Costco"),
+                ],
+            )
+        )
+        result = observe(html)
+
+        self.assertEqual(result["availability"], daemon.IN_STOCK)
+        self.assertEqual(result["price"], 287.99)
+
+    def test_the_watch_sku_picks_its_product_block(self):
+        html = page_html(
+            product_block(ETB, [offer(49.99, seller="Costco")], sku="9999999"),
+            product_block(
+                BUNDLE,
+                [offer(287.99, availability="OutOfStock", seller="Costco")],
+                sku="2007501",
+            ),
+        )
+        result = observe(html, SKU_WATCH)
+
+        self.assertEqual(result["availability"], daemon.OUT_OF_STOCK)
+        self.assertEqual(result["price"], 287.99)
+        self.assertEqual(result["name"], BUNDLE)
+
+    def test_a_zero_price_is_not_an_offer(self):
+        html = page_html(product_block(BUNDLE, [offer(0, seller="Costco")]))
+        result = observe(html)
+
+        self.assertEqual(result["availability"], daemon.UNKNOWN)
+        self.assertIsNone(result["price"])
+
+    def test_an_empty_string_price_is_not_an_offer(self):
+        html = page_html(product_block(BUNDLE, [offer("", seller="Costco")]))
+        result = observe(html)
+
+        self.assertEqual(result["availability"], daemon.UNKNOWN)
+        self.assertIsNone(result["price"])
+
+    def test_a_currency_string_price_is_read(self):
+        html = page_html(product_block(BUNDLE, [offer("$287.99", seller="Costco")]))
+        result = observe(html)
+
+        self.assertEqual(result["availability"], daemon.IN_STOCK)
+        self.assertEqual(result["price"], 287.99)
+
+
+class OfferPriceTest(unittest.TestCase):
+    def test_accepts_numbers_and_currency_strings(self):
+        self.assertEqual(daemon.offer_price(287.99), 287.99)
+        self.assertEqual(daemon.offer_price(288), 288.0)
+        self.assertEqual(daemon.offer_price("$1,287.99"), 1287.99)
+
+    def test_rejects_placeholders_and_non_numbers(self):
+        for value in [None, 0, -1, "", "$", "free", True, float("nan"), float("inf")]:
+            self.assertIsNone(daemon.offer_price(value), value)
+
+
+class ChallengeHtmlTest(unittest.TestCase):
+    def test_a_short_kpsdk_stub_is_a_challenge(self):
+        html = '<html><head><script src="/ips.js"></script></head><body>KPSDK</body></html>'
+
+        self.assertTrue(daemon.is_challenge_html(html))
+
+    def test_a_longer_page_without_the_markers_is_not_a_challenge(self):
+        html = "<html><body>" + ("product page " * 200) + "</body></html>"
+
+        self.assertFalse(daemon.is_challenge_html(html))
 
 
 if __name__ == "__main__":

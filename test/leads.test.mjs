@@ -176,6 +176,24 @@ test('the seen list keeps only the most recent 500 ids', async (t) => {
   assert.equal(seen.includes(oldSeen.at(-3)), true);
 });
 
+test('a pinned post older than the 500 newest notifies once, not every run', async (t) => {
+  const statePath = await tempStatePath(t);
+  await writeFile(statePath, JSON.stringify({ seen: [] }));
+  const base = 1990000000000000000n;
+  const pinned = post(String(base - 1000n), 'Target restock pinned');
+  const newer = Array.from({ length: 500 }, (_, index) =>
+    post(String(base + BigInt(500 - index)), 'Best Buy restock'),
+  );
+  const posts = [pinned, ...newer];
+  const notified = [];
+
+  await check({ statePath, fetchPosts: async () => posts, notifier: (lead) => notified.push(lead) });
+  await check({ statePath, fetchPosts: async () => posts, notifier: (lead) => notified.push(lead) });
+
+  assert.equal(notified.length, 1);
+  assert.equal(notified[0].post.id, pinned.id);
+});
+
 test('a fetch failure logs and leaves the state file untouched', async (t) => {
   const statePath = await tempStatePath(t);
   const before = JSON.stringify({ seen: ['2', '1'] }, null, 2) + '\n';

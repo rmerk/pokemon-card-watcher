@@ -103,6 +103,59 @@ test('notifyFor stays quiet for a seed and for unchanged', () => {
   assert.equal(notifyFor('unchanged', observation(), observation()), null);
 });
 
+test('a marketplace-only page after out of stock does not notify', async (t) => {
+  const statePath = await tempState(t);
+  const changes = [];
+  const sequence = [
+    observation({ availability: AVAILABILITY.OUT_OF_STOCK }),
+    observation({ availability: AVAILABILITY.IN_STOCK, price: null }),
+  ];
+
+  await run({ statePath, sequence, notifier: async (c) => changes.push(c) });
+
+  assert.equal(changes.length, 0);
+});
+
+test('a price change above the ceiling does not notify', async (t) => {
+  const statePath = await tempState(t);
+  const changes = [];
+  const sequence = [
+    observation({ availability: AVAILABILITY.IN_STOCK, price: 250 }),
+    observation({ availability: AVAILABILITY.IN_STOCK, price: 300 }),
+  ];
+
+  await run({ statePath, sequence, notifier: async (c) => changes.push(c) });
+
+  assert.equal(changes.length, 0);
+});
+
+test('a buyable offer that goes blind does not report gone', async (t) => {
+  const statePath = await tempState(t);
+  const changes = [];
+  const sequence = [
+    observation({ availability: AVAILABILITY.IN_STOCK, price: 179.99 }),
+    observation({ availability: AVAILABILITY.CHALLENGE, price: null }),
+  ];
+
+  await run({ statePath, sequence, notifier: async (c) => changes.push(c) });
+
+  assert.equal(changes.length, 0);
+});
+
+test('a buyable offer that goes out of stock still reports gone', async (t) => {
+  const statePath = await tempState(t);
+  const changes = [];
+  const sequence = [
+    observation({ availability: AVAILABILITY.IN_STOCK, price: 179.99 }),
+    observation({ availability: AVAILABILITY.OUT_OF_STOCK, price: 179.99 }),
+  ];
+
+  await run({ statePath, sequence, notifier: async (c) => changes.push(c) });
+
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].kind, 'gone');
+});
+
 test('the first check seeds the state file without notifying', async (t) => {
   const statePath = await tempState(t);
   const changes = [];

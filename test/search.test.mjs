@@ -265,6 +265,25 @@ test('the first check of a search seeds it silently and saves the record', async
   assert.ok(logs.some((line) => line.includes('Seeding')), logs.join('\n'));
 });
 
+test('an empty first render creates no record, and the next render seeds silently', async (t) => {
+  const statePath = await tempStatePath(t);
+  const notified = [];
+  const logs = [];
+
+  await feed({ statePath, products: [], notifier: (match) => notified.push(match), logs });
+
+  await assert.rejects(readFile(statePath), /ENOENT/);
+  assert.ok(
+    logs.some((line) => line.includes('Waiting for a non-empty render to seed')),
+    logs.join('\n'),
+  );
+
+  await feed({ statePath, products: [UPC], notifier: (match) => notified.push(match), logs });
+
+  assert.deepEqual(notified, []);
+  assert.deepEqual((await readState(statePath)).searches[SEARCH_URL].matches, [UPC]);
+});
+
 test('a match that was not in the previous record notifies once', async (t) => {
   const statePath = await tempStatePath(t);
   await writeFile(statePath, JSON.stringify({ searches: { [SEARCH_URL]: record([UPC]) } }));
