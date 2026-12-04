@@ -9,7 +9,7 @@
   "scripts": {
     "poll": "node --env-file-if-exists=.env src/poll.mjs",
     "once": "node --env-file-if-exists=.env src/poll.mjs --once",
-    "pause": "launchctl kill SIGTERM gui/$(id -u)/com.rchoi.pokemon-card-watcher 2>/dev/null || true; i=0; while [ $i -lt 60 ] && pgrep -f 'src/poll[.]mjs' >/dev/null; do sleep 0.5; i=$((i+1)); done; launchctl bootout gui/$(id -u)/com.rchoi.pokemon-card-watcher || true",
+    "pause": "launchctl kill SIGTERM gui/$(id -u)/com.rchoi.pokemon-card-watcher 2>/dev/null || true; i=0; while [ $i -lt 240 ] && pgrep -f 'src/poll[.]mjs' >/dev/null; do sleep 0.5; i=$((i+1)); done; launchctl bootout gui/$(id -u)/com.rchoi.pokemon-card-watcher || true",
     "resume": "launchctl bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/com.rchoi.pokemon-card-watcher.plist",
     "hold": "node --env-file-if-exists=.env src/hold-cli.mjs",
     "signin": "node --env-file-if-exists=.env src/signin.mjs",

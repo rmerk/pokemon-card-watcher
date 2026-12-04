@@ -12,7 +12,7 @@
 | `url` | string | Product page. Must parse as an `http` or `https` URL. |
 | `seller` | string | Seller name that counts as first-party. Matched case-insensitively. Must be non-empty after trimming. |
 | `maxPrice` | number or null | Highest price to accept. Omitted or null accepts any price. Must be a positive finite number when set. |
-| `sku` | string | Best Buy only, required there. The SKU the buy-box check addresses. |
+| `sku` | string | Best Buy: required, the SKU the buy-box check addresses. Costco: optional, selects the Product JSON-LD block whose `sku` matches. |
 | `offerId` | string or null | Pokemon Center only, optional. The opaque offer id. Discovered from the page when absent. |
 | `zipCode` | string or null | Best Buy only, optional. Five digits. Defaults to `POKE_ZIP_CODE`. |
 | `minIntervalSec` | number or null | Optional per-entry override of the retailer's minimum spacing. |
@@ -77,7 +77,7 @@ An observation is what the daemon returns and Node validates.
 
 ## Buyability
 
-An observation is buyable when all three hold: `availability` is `IN_STOCK`, `price` is a number, and that price is at or below `maxPrice` when a ceiling is set.
+An observation is buyable when all three hold: `availability` is `IN_STOCK`, `price` is a positive number, and that price is at or below `maxPrice` when a ceiling is set. A zero or negative price is a placeholder, not an offer.
 
 The price requirement is load-bearing. Best Buy's marketplace-only pages show an active `Add to Cart` and report `IN_STOCK` from the buy-box check, but their Product JSON-LD carries no Best Buy offer, so `price` is null and the observation is not buyable. Dropping the price requirement would make the watcher alert on, and later buy, a reseller listing at two to eight times MSRP.
 
@@ -97,11 +97,11 @@ The gateway is the authority, not the JSON-LD. The Elite Trainer Box reports `ht
 
 ### Costco
 
-The adapter reads the `Product` JSON-LD block on the product page. Costco publishes the offer with a price and an availability URL and no seller, because the listing is Costco's own, so the first priced offer is the first-party offer.
+The adapter reads the `Product` JSON-LD blocks on the product page and picks the block for the watch: the one whose `sku` matches the watch `sku` when the watch names one, the only block when the page carries one, and no block when several carry no match. Costco publishes its own offer with a price and an availability URL and no seller, so an offer with no seller counts as first-party; a named seller must equal the watch `seller`, ignoring case. The offer must also be new (`itemCondition` absent, or its last path segment `NewCondition`, ignoring case) and positively priced. The adapter prefers the first qualifying offer whose availability is `InStock`, otherwise the first qualifying offer, so a marketplace or used offer ahead of Costco's own cannot hide it. A page with no qualifying offer reports `UNKNOWN` and no price.
 
-`offers.availability` maps to availability: `InStock` and `PreOrder` to `IN_STOCK`, `OutOfStock`, `BackOrder`, and `SoldOut` to `OUT_OF_STOCK`, `Discontinued` to `UNAVAILABLE`, anything else to `UNKNOWN`. The price is the offer's `price`. The page is checked every 60 seconds; a challenge is reported as `CHALLENGE` and backs off like the other adapters.
+`offers.availability` maps to availability: `InStock` and `PreOrder` to `IN_STOCK`, `OutOfStock`, `BackOrder`, and `SoldOut` to `OUT_OF_STOCK`, `Discontinued` to `UNAVAILABLE`, anything else to `UNKNOWN`. The price is the offer's `price`, normalized from a number or a currency string. The page is checked every 60 seconds; a challenge is reported as `CHALLENGE` and backs off like the other adapters. A page under 2,000 bytes that names `KPSDK` or `ips.js` is Costco's 429 challenge stub and reports `CHALLENGE` before the generic page check runs.
 
-The 30th Celebration 2-pack Day & Night bundle (`4201063569`) is watched this way. It carries a one-unit-per-membership limit and does not appear in Costco's search results, so the search feed cannot cover it.
+The 30th Celebration 2-pack Day & Night bundle (`4201063569`) is watched this way with `sku` `2007501`, which picks its block when the page carries more than one Product. It carries a one-unit-per-membership limit and does not appear in Costco's search results, so the search feed cannot cover it.
 
 ### Pokemon Center
 
@@ -125,10 +125,12 @@ Each watch is compared with its own previous observation.
 |---|---|---|
 | No previous observation | None. The record is seeded. | None |
 | Not buyable to buyable | `LIVE` | Yes |
-| Buyable to not buyable | `gone` | No |
-| Availability changed, neither side blind | `changed` | No |
-| Price changed | `changed` | No |
-| Either side blind | None. The blind streak handles it. | No |
+| Buyable to not buyable | `gone`, unless the next state is blind | No |
+| Availability changed, neither side blind, next buyable | `changed` | No |
+| Price changed, next buyable | `changed` | No |
+| Either side blind, or next not buyable | None. The blind streak handles blindness. | No |
+
+A change alerts only when the next observation is buyable. A marketplace offer (`IN_STOCK`, no first-party price), an offer above the ceiling, and an in-store-only state therefore stay quiet even when the availability string changes. A challenge after a live offer does not report `gone`. When sight returns and the offer is buyable again, a second `LIVE` fires; that repeat is a deliberate safety choice, because a missed restock costs more than a duplicate.
 
 A watch that stays blind for `POKE_BLIND_ALERT_AFTER` consecutive checks alerts once as `unreadable`, then stays quiet until it can read the page again.
 
@@ -208,7 +210,7 @@ A state file from an older layout is reseeded silently. A state file that is not
 }
 ```
 
-`seen` holds the most recent post ids, newest first, capped at 500. The feed saves it after every successful fetch. A save writes `<state>.<pid>.<uuid>.tmp` and renames it into place. A fetch failure leaves the file untouched. A missing or invalid state file seeds the feed silently from the current timeline, so no old post notifies. A valid state file with an empty `seen` list is not a seed: every matching post in it notifies.
+`seen` holds the most recent post ids, newest first, plus every id still on the fetched timeline, so the list can exceed 500. The feed saves it after every successful fetch. A save writes `<state>.<pid>.<uuid>.tmp` and renames it into place. A fetch failure leaves the file untouched. A missing or invalid state file seeds the feed silently from the current timeline, so no old post notifies. A valid state file with an empty `seen` list is not a seed: every matching post in it notifies. Keeping a pinned post that is older than the 500 newest is what makes it notify once instead of every run.
 
 ## Search state file
 
@@ -234,7 +236,7 @@ A state file from an older layout is reseeded silently. A state file that is not
 }
 ```
 
-`matches` holds the products that matched at the last successful check, in page order. The record's `keywords` and `maxPrice` are the entry config used for that check. The feed saves the file after each successful entry. A save writes `<state>.<pid>.<uuid>.tmp` and renames it into place. A failed fetch leaves that entry's record untouched. A missing or invalid file seeds every entry silently. A failed save logs and keeps the record in memory for the rest of the process, so the same match does not notify twice. A record for a search URL that is no longer in `searches.json` is ignored and left in place.
+`matches` holds the products that matched at the last successful check, in page order. The record's `keywords` and `maxPrice` are the entry config used for that check. The feed saves the file after each successful entry. A save writes `<state>.<pid>.<uuid>.tmp` and renames it into place. A failed fetch leaves that entry's record untouched. A missing or invalid file seeds every entry silently. A zero-card render is never saved: the first one waits for a non-empty render to seed, and a later one keeps the entry's previous matches. A failed save logs and keeps the record in memory for the rest of the process, so the same match does not notify twice. A record for a search URL that is no longer in `searches.json` is ignored and left in place.
 
 ### Search matches
 
@@ -270,7 +272,7 @@ The line holds the local check time, `found`, the entry label, the price, the pr
 
 ## Text notification
 
-`POKE_IMESSAGE_TO` enables texts through the macOS Messages app. A text fires only when a check moves a first-party offer into `InStock` and the previous check's offer was not `InStock`.
+`POKE_IMESSAGE_TO` enables texts through the macOS Messages app. A text fires only when a check makes a first-party offer buyable: in stock, positively priced, and inside the ceiling. A blind check after a live offer does not text, and the next live offer after that gap texts again.
 
 ```
 LIVE 30th UPC Day Or Night (Best Buy)  $49.99  https://www.bestbuy.com/product/...

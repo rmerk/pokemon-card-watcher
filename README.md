@@ -4,7 +4,7 @@ Watch retailer product pages and tell you the moment a first-party seller will s
 
 A second feed reads @PokemonRestocks through a Nitter mirror for drop leads, and a third watches retailer search pages for a matching product that has no product page yet.
 
-One long-lived browser holds a warm page per watch and reads each retailer's own availability endpoint, so a check costs a fraction of a second instead of a browser launch. The default watch list covers the 30th Celebration Ultra-Premium Collection at Pokemon Center and four Best Buy listings, plus the Elite Trainer Box.
+One long-lived browser holds a warm page per watch and reads each retailer's own availability endpoint, so a check costs a fraction of a second instead of a browser launch. The default watch list covers the 30th Celebration Ultra-Premium Collection at Pokemon Center, the 2-pack Day & Night bundle at Costco, and four Best Buy listings including the Elite Trainer Box.
 
 ## What it actually buys you
 
@@ -12,9 +12,9 @@ A check reads the retailer's own buy-box or availability endpoint, not just the 
 
 - **Best Buy's Elite Trainer Box** reports `InStock` in its structured data while the buy box says `In-Store Only`. The watcher reports `IN_STORE_ONLY` and stays quiet.
 - **Best Buy's Ultra-Premium Collection pages are marketplace-only.** They show an active `Add to Cart` from resellers at $389 to $1399 against a $179.99 MSRP. The watcher reports `IN_STOCK` with no first-party price and treats that as not buyable, so it never alerts on a scalper.
-- **Costco's 2-pack Day & Night bundle** publishes its offer in Product JSON-LD with a price and an availability URL and no seller, because Costco is the seller. The watcher reloads the page each check and reads that offer directly: `OUT_OF_STOCK` at $287.99 today. The listing does not appear in Costco's search results, so it is watched as a product page.
+- **Costco's 2-pack Day & Night bundle** publishes its offer in Product JSON-LD with a price and an availability URL and no seller, because Costco is the seller. The watcher reloads the page each check, picks the Product block whose `sku` matches the watch, keeps only new Costco offers with a positive price, and prefers one that is in stock: `OUT_OF_STOCK` at $287.99 today. A marketplace or used offer ahead of Costco's own cannot hide it. The listing does not appear in Costco's search results, so it is watched as a product page.
 
-An item counts as buyable only when the retailer offers online checkout, the offer is first-party, and its price is known and inside the ceiling.
+An item counts as buyable only when the retailer offers online checkout, the offer is first-party, and its price is positive and inside the ceiling.
 
 ## What it will not do
 
@@ -27,9 +27,9 @@ An item counts as buyable only when the retailer offers online checkout, the off
 
 Some products appear on a retailer's search page before they have a product page of their own. `searches.json` holds search pages to watch. Each entry names the page, one or more keywords, and an optional price ceiling. A product matches when every keyword is a substring of its title, ignoring case, and its price is at or below the ceiling. A product with no price never matches when a ceiling is set.
 
-The daemon opens the page in the same browser as the watches and reads every product card it can find. It keys cards by product URL, takes the title from the card link, and takes the first price on the card. A loaded page with no cards returns an empty list, and a zero-card render keeps the entry's previous matches, so a quiet search is not an error. A page with no title or fewer than 10,000 characters of HTML is a bot challenge, and the check fails.
+The daemon opens the page in the same browser as the watches and reads every product card it can find. It keys cards by product URL, takes the title from the card link, and takes the first price on the card. A loaded page with no cards returns an empty list, and a zero-card render is never saved: the first one waits for a non-empty render to seed, and a later one keeps the entry's previous matches, so a quiet search is not an error. A page with no title or fewer than 10,000 characters of HTML is a bot challenge, and the check fails. A page that says it could not find a match is a failed check, not an empty result, so the entry keeps its previous matches.
 
-The feed runs on its own interval, 300 seconds by default, after the product entries and before the lead feed. It seeds each search silently on its first run. Later runs notify each product URL that was not in the previous result set. A product that drops out of the results is forgotten without a notification. A change to an entry's `keywords` or `maxPrice` re-seeds it silently.
+The feed runs on its own interval, 300 seconds by default, after the product entries and before the lead feed. It seeds each search silently on its first non-empty render. Later runs notify each product URL that was not in the previous result set. A product that drops out of the results is forgotten without a notification. A change to an entry's `keywords` or `maxPrice` re-seeds it silently.
 
 The default `searches.json` watches the Costco search page for `pokemon 30th celebration` and matches titles that contain `30th` at or below $179.99. A $349.97 puzzle and a $179.99 Nintendo gift card that the page returned on 2026-12-03 do not match. The 2-pack Day & Night bundle is watched directly as a product page instead, because Costco's search results do not list it.
 
@@ -55,7 +55,7 @@ The default `searches.json` watches the Costco search page for `pokemon 30th cel
    npm run once
    ```
 
-   The first check of each watch seeds its record and sends no notification. The first run also seeds the lead feed and each search entry, so old posts and products already on the page do not notify. If every check fails, `npm run once` exits nonzero.
+   The first check of each watch seeds its record and sends no notification. The first run also seeds the lead feed, and each search entry seeds on its first non-empty render, so old posts and products already on the page do not notify. If every product check fails, or a configured feed check throws, `npm run once` exits nonzero.
 
 3. Start the poller.
 
@@ -73,10 +73,10 @@ The line holds the check time, the transition kind, the watch label, the price, 
 
 ## Speed, measured
 
-Against the live pages on 2026-12-04, five watches:
+Against the live pages on 2026-12-04, five of the six watches:
 
 - Warm pass, which opens each page once: 6.8 seconds.
-- Steady state, all five watches: 346 to 889 milliseconds per pass.
+- Steady state, all five measured watches: 346 to 889 milliseconds per pass.
 - Per observation: p50 218ms, p95 671ms.
 
 Best Buy answers a buy-box check in about 170ms. Pokemon Center is held to one request every 120 seconds, and falls back to the availability label on the page when its status endpoint is challenged. The Costco watch answers in about 0.7 seconds.
@@ -138,13 +138,13 @@ Full detail is in [docs/reference.md](docs/reference.md).
 
 ## The watch list
 
-`products.json` holds an array of entries. Each names its `id`, `label`, `retailer`, `url`, `seller`, and `maxPrice`, plus `sku` for Best Buy or `offerId` for Pokemon Center. Costco needs neither.
+`products.json` holds an array of entries. Each names its `id`, `label`, `retailer`, `url`, `seller`, and `maxPrice`, plus `sku` for Best Buy, or for Costco when the page carries more than one Product block, or `offerId` for Pokemon Center. A Costco watch with no `sku` reads the only Product block on the page.
 
 ## Texts
 
-Set `POKE_IMESSAGE_TO` to a phone number such as `+15551234567` or an Apple ID email. The poller then texts you when a watched first-party offer transitions into `InStock`. A price change while the offer is already `InStock` does not text. A move to `OutOfStock` does not text. The first check of a URL seeds it without a text.
+Set `POKE_IMESSAGE_TO` to a phone number such as `+15551234567` or an Apple ID email. The poller then texts you when a watched first-party offer becomes buyable: in stock, positively priced, and inside the ceiling. A price change while the offer is already buyable does not text. A move to `OutOfStock` does not text, and neither does a challenge after a live offer. The first check of a URL seeds it without a text.
 
-Set `POKE_IMESSAGE_LEADS=1` to also text each new drop lead. A lead text reads `LEAD <keyword>  <first 160 characters>  <url>`. Lead texts are off by default, even when `POKE_IMESSAGE_TO` is set.
+Set `POKE_IMESSAGE_LEADS=1` to also text each new drop lead. A lead text reads `LEAD <keyword>  <first 160 characters>  <url>`. Lead texts are off by default, even when `POKE_IMESSAGE_TO` is set. The feed remembers the newest 500 post ids plus every id still on the timeline, so a pinned post notifies once rather than every run.
 
 Each new search match also texts, as `FOUND <label>  <price>  <title>  <url>`. A null price reads `price unknown`.
 

@@ -265,6 +265,25 @@ test('the first check of a search seeds it silently and saves the record', async
   assert.ok(logs.some((line) => line.includes('Seeding')), logs.join('\n'));
 });
 
+test('an empty first render creates no record, and the next render seeds silently', async (t) => {
+  const statePath = await tempStatePath(t);
+  const notified = [];
+  const logs = [];
+
+  await feed({ statePath, products: [], notifier: (match) => notified.push(match), logs });
+
+  await assert.rejects(readFile(statePath), /ENOENT/);
+  assert.ok(
+    logs.some((line) => line.includes('Waiting for a non-empty render to seed')),
+    logs.join('\n'),
+  );
+
+  await feed({ statePath, products: [UPC], notifier: (match) => notified.push(match), logs });
+
+  assert.deepEqual(notified, []);
+  assert.deepEqual((await readState(statePath)).searches[SEARCH_URL].matches, [UPC]);
+});
+
 test('a match that was not in the previous record notifies once', async (t) => {
   const statePath = await tempStatePath(t);
   await writeFile(statePath, JSON.stringify({ searches: { [SEARCH_URL]: record([UPC]) } }));
@@ -333,27 +352,82 @@ test('a blank search render keeps the previous matches and does not re-notify', 
   );
 });
 
-test('a failed search fetch logs and leaves that entry record untouched', async (t) => {
+test('a failed search fetch logs, leaves the record, and does not notify', async (t) => {
   const statePath = await tempStatePath(t);
   const before = JSON.stringify({ searches: { [SEARCH_URL]: record([UPC]) } }, null, 2) + '\n';
   await writeFile(statePath, before);
   const logs = [];
+  const notified = [];
 
   await runSearchFeed({
     searches: [SEARCH],
     fetchProducts: async () => {
-      throw new Error('Costco blocked the request');
+      throw new Error('search page reports no match');
     },
-    notifier: () => {
-      throw new Error('a failed fetch must not notify');
-    },
+    notifier: (match) => notified.push(match),
     statePath,
     log: (line) => logs.push(line),
     now: () => CHECKED_AT,
   });
 
   assert.equal(await readFile(statePath, 'utf8'), before);
-  assert.ok(logs.some((line) => line.includes('Costco blocked the request')), logs.join('\n'));
+  assert.deepEqual(notified, []);
+  assert.ok(logs.some((line) => line.includes('search page reports no match')), logs.join('\n'));
+});
+
+test('runSearchFeed reports a failed fetch instead of throwing', async (t) => {
+  const statePath = await tempStatePath(t);
+  const result = await runSearchFeed({
+    searches: [SEARCH],
+    fetchProducts: async () => {
+      throw new Error('search page is a bot challenge');
+    },
+    notifier: () => {},
+    statePath,
+    log: () => {},
+    now: () => CHECKED_AT,
+  });
+
+  assert.equal(result?.failed, true);
+});
+
+test('runSearchFeed reports a failed notification', async (t) => {
+  const statePath = await tempStatePath(t);
+  await writeFile(statePath, JSON.stringify({ searches: { [SEARCH_URL]: record([UPC]) } }));
+  const result = await runSearchFeed({
+    searches: [SEARCH],
+    fetchProducts: async () => [UPC, ETB],
+    notifier: async () => {
+      throw new Error('notification failed');
+    },
+    statePath,
+    log: () => {},
+    now: () => CHECKED_AT,
+  });
+
+  assert.equal(result?.failed, true);
+});
+
+test('runSearchFeed reports a failed state save', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'poke-search-'));
+  const statePath = join(dir, 'searches.json');
+  await writeFile(statePath, JSON.stringify({ searches: { [SEARCH_URL]: record([UPC]) } }));
+  t.after(async () => {
+    await chmod(dir, 0o700);
+    await rm(dir, { recursive: true, force: true });
+  });
+  await chmod(dir, 0o500);
+
+  const result = await runSearchFeed({
+    searches: [SEARCH],
+    fetchProducts: async () => [UPC, ETB],
+    notifier: () => {},
+    statePath,
+    log: () => {},
+    now: () => CHECKED_AT,
+  });
+
+  assert.equal(result?.failed, true);
 });
 
 test('one failed search entry leaves its record alone while the other entry saves', async (t) => {

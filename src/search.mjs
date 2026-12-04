@@ -218,12 +218,14 @@ export async function runSearchFeed({
   now = () => new Date(),
 }) {
   const state = await loadState(statePath, log);
+  let failed = false;
 
   for (const entry of searches) {
     let products;
     try {
       products = await fetchProducts(entry);
     } catch (err) {
+      failed = true;
       log(`Search fetch failed for ${entry.label}: ${err?.message ?? err}`);
       continue;
     }
@@ -235,13 +237,15 @@ export async function runSearchFeed({
       previous !== undefined &&
       (!sameKeywords(previous.keywords, entry.keywords) || previous.maxPrice !== entry.maxPrice);
 
-    if (
-      products.length === 0 &&
-      previous !== undefined &&
-      previous.matches.length > 0 &&
-      !changed
-    ) {
-      log(`Search page for ${entry.label} returned no cards. Keeping its previous matches.`);
+    if (products.length === 0 && !changed) {
+      if (previous === undefined) {
+        log(
+          `Search page for ${entry.label} returned no cards. ` +
+            'Waiting for a non-empty render to seed.',
+        );
+      } else {
+        log(`Search page for ${entry.label} returned no cards. Keeping its previous matches.`);
+      }
       continue;
     }
 
@@ -251,18 +255,19 @@ export async function runSearchFeed({
       log(`Search entry for ${entry.label} changed. Re-seeding it without a notification.`);
     } else {
       const seen = new Set(previous.matches.map((match) => match.url));
-      let failed = false;
+      let notifyFailed = false;
       for (const product of matches) {
         if (seen.has(product.url)) continue;
         try {
           await notifier({ checkedAt, entry, product });
         } catch (err) {
-          log(`search notification failed for ${entry.label}: ${err?.message ?? err}`);
           failed = true;
+          notifyFailed = true;
+          log(`search notification failed for ${entry.label}: ${err?.message ?? err}`);
           break;
         }
       }
-      if (failed) continue;
+      if (notifyFailed) continue;
     }
 
     state[entry.url] = {
@@ -275,7 +280,10 @@ export async function runSearchFeed({
     try {
       await writeJsonAtomic(statePath, { searches: state });
     } catch (err) {
+      failed = true;
       log(`Search state save failed for ${entry.label}: ${err?.message ?? err}`);
     }
   }
+
+  return { failed };
 }

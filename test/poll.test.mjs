@@ -3,8 +3,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { runLeadFeed } from '../src/leads.mjs';
 import { notifyFor, runPoller } from '../src/poll.mjs';
 import { AVAILABILITY } from '../src/product.mjs';
+import { runSearchFeed } from '../src/search.mjs';
 
 const WATCH = {
   id: 'pc-upc-day',
@@ -12,6 +14,13 @@ const WATCH = {
   retailer: 'pokemoncenter',
   url: 'https://www.pokemoncenter.com/product/10-10448-121',
   seller: 'Pokémon Center',
+  maxPrice: 179.99,
+};
+
+const SEARCH = {
+  label: 'Costco 30th Celebration',
+  url: 'https://www.costco.com/s?keyword=pokemon+30th+celebration',
+  keywords: ['30th'],
   maxPrice: 179.99,
 };
 
@@ -90,17 +99,75 @@ test('notifyFor ignores a change that involves a blind state', () => {
   assert.equal(notifyFor('availability_changed', blind, observation()), null);
 });
 
-test('notifyFor reports a plain change and a price change', () => {
+test('notifyFor stays quiet for a plain change to a non-buyable state', () => {
   assert.equal(
     notifyFor('availability_changed', observation(), observation({ availability: AVAILABILITY.UNAVAILABLE })),
-    'changed',
+    null,
   );
-  assert.equal(notifyFor('price_changed', observation(), observation({ price: 169.99 })), 'changed');
+});
+
+test('notifyFor reports a price change while buyable', () => {
+  const buyable = observation({ availability: AVAILABILITY.IN_STOCK, price: 179.99 });
+  const cheaper = observation({ availability: AVAILABILITY.IN_STOCK, price: 169.99 });
+  assert.equal(notifyFor('price_changed', buyable, cheaper), 'changed');
 });
 
 test('notifyFor stays quiet for a seed and for unchanged', () => {
   assert.equal(notifyFor('seeded', undefined, observation()), null);
   assert.equal(notifyFor('unchanged', observation(), observation()), null);
+});
+
+test('a marketplace-only page after out of stock does not notify', async (t) => {
+  const statePath = await tempState(t);
+  const changes = [];
+  const sequence = [
+    observation({ availability: AVAILABILITY.OUT_OF_STOCK }),
+    observation({ availability: AVAILABILITY.IN_STOCK, price: null }),
+  ];
+
+  await run({ statePath, sequence, notifier: async (c) => changes.push(c) });
+
+  assert.equal(changes.length, 0);
+});
+
+test('a price change above the ceiling does not notify', async (t) => {
+  const statePath = await tempState(t);
+  const changes = [];
+  const sequence = [
+    observation({ availability: AVAILABILITY.IN_STOCK, price: 250 }),
+    observation({ availability: AVAILABILITY.IN_STOCK, price: 300 }),
+  ];
+
+  await run({ statePath, sequence, notifier: async (c) => changes.push(c) });
+
+  assert.equal(changes.length, 0);
+});
+
+test('a buyable offer that goes blind does not report gone', async (t) => {
+  const statePath = await tempState(t);
+  const changes = [];
+  const sequence = [
+    observation({ availability: AVAILABILITY.IN_STOCK, price: 179.99 }),
+    observation({ availability: AVAILABILITY.CHALLENGE, price: null }),
+  ];
+
+  await run({ statePath, sequence, notifier: async (c) => changes.push(c) });
+
+  assert.equal(changes.length, 0);
+});
+
+test('a buyable offer that goes out of stock still reports gone', async (t) => {
+  const statePath = await tempState(t);
+  const changes = [];
+  const sequence = [
+    observation({ availability: AVAILABILITY.IN_STOCK, price: 179.99 }),
+    observation({ availability: AVAILABILITY.OUT_OF_STOCK, price: 179.99 }),
+  ];
+
+  await run({ statePath, sequence, notifier: async (c) => changes.push(c) });
+
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].kind, 'gone');
 });
 
 test('the first check seeds the state file without notifying', async (t) => {
@@ -323,6 +390,137 @@ test('a failing search check logs and does not stop the product or lead checks',
     logs.some((line) => line.includes('search check failed: Costco blocked the search page')),
     logs.join('\n'),
   );
+});
+
+test('a failed search check is reported in the run summary', async (t) => {
+  const statePath = await tempState(t);
+
+  const summary = await runPoller({
+    watchlist: [WATCH],
+    observe: async () => observation(),
+    notifier: async () => {},
+    statePath,
+    tickMs: 1,
+    searchIntervalMs: 0,
+    searchCheck: async () => {
+      throw new Error('Costco blocked the search page');
+    },
+    iterations: 1,
+    sleep: async () => {},
+    now: () => 0,
+    log: () => {},
+  });
+
+  assert.equal(summary.feedFailed, true);
+});
+
+test('a failed lead check is reported in the run summary', async (t) => {
+  const statePath = await tempState(t);
+
+  const summary = await runPoller({
+    watchlist: [WATCH],
+    observe: async () => observation(),
+    notifier: async () => {},
+    statePath,
+    tickMs: 1,
+    leadCheck: async () => {
+      throw new Error('nitter is down');
+    },
+    iterations: 1,
+    sleep: async () => {},
+    now: () => 0,
+    log: () => {},
+  });
+
+  assert.equal(summary.feedFailed, true);
+});
+
+test('a clean run reports no feed failure', async (t) => {
+  const statePath = await tempState(t);
+
+  const summary = await runPoller({
+    watchlist: [WATCH],
+    observe: async () => observation(),
+    notifier: async () => {},
+    statePath,
+    tickMs: 1,
+    searchIntervalMs: 0,
+    searchCheck: async () => {},
+    leadCheck: async () => {},
+    iterations: 1,
+    sleep: async () => {},
+    now: () => 0,
+    log: () => {},
+  });
+
+  assert.equal(summary.feedFailed, false);
+});
+
+test('a failed search feed propagates through runPoller as feedFailed', async (t) => {
+  const statePath = await tempState(t);
+  const searchStatePath = join(statePath, '..', 'searches.json');
+  let feedResult;
+
+  const summary = await runPoller({
+    watchlist: [WATCH],
+    observe: async () => observation(),
+    notifier: async () => {},
+    statePath,
+    tickMs: 1,
+    searchIntervalMs: 0,
+    searchCheck: async () => {
+      feedResult = await runSearchFeed({
+        searches: [SEARCH],
+        fetchProducts: async () => {
+          throw new Error('search page is a bot challenge');
+        },
+        notifier: async () => {},
+        statePath: searchStatePath,
+        log: () => {},
+      });
+      if (feedResult?.failed === true) throw new Error('search feed failed');
+    },
+    iterations: 1,
+    sleep: async () => {},
+    now: () => 0,
+    log: () => {},
+  });
+
+  assert.equal(feedResult?.failed, true);
+  assert.equal(summary.feedFailed, true);
+});
+
+test('a failed lead feed propagates through runPoller as feedFailed', async (t) => {
+  const statePath = await tempState(t);
+  const leadStatePath = join(statePath, '..', 'leads.json');
+  let feedResult;
+
+  const summary = await runPoller({
+    watchlist: [WATCH],
+    observe: async () => observation(),
+    notifier: async () => {},
+    statePath,
+    tickMs: 1,
+    leadCheck: async () => {
+      feedResult = await runLeadFeed({
+        fetchPosts: async () => {
+          throw new Error('nitter is down');
+        },
+        notifier: async () => {},
+        statePath: leadStatePath,
+        keywords: ['target'],
+        log: () => {},
+      });
+      if (feedResult?.failed === true) throw new Error('lead feed failed');
+    },
+    iterations: 1,
+    sleep: async () => {},
+    now: () => 0,
+    log: () => {},
+  });
+
+  assert.equal(feedResult?.failed, true);
+  assert.equal(summary.feedFailed, true);
 });
 
 test('the search check runs after the product entries and before the lead check', async (t) => {

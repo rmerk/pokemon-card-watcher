@@ -5,7 +5,7 @@ import { startDaemon } from './daemon-client.mjs';
 import { makeLeadTexter, makeLiveTexter, makeSearchTexter } from './imessage.mjs';
 import { parseLeadPosts, runLeadFeed } from './leads.mjs';
 import { makeLeadNotifier, makeNotifier, makeSearchNotifier } from './notify.mjs';
-import { AVAILABILITY, isBlind, parseObservation, transition } from './product.mjs';
+import { AVAILABILITY, isBlind, isBuyable, parseObservation, transition } from './product.mjs';
 import { loadSearches, parseSearchProducts, runSearchFeed } from './search.mjs';
 import { writeJsonAtomic } from './state-file.mjs';
 import { loadWatchlist } from './watchlist.mjs';
@@ -52,17 +52,19 @@ async function loadState(path, log) {
   return value;
 }
 
-// Decide whether a transition deserves the user's attention. Blind states are
-// excluded here because they say nothing about the item; they get their own
-// alert once the watcher has been blind long enough to matter.
+// Decide whether a transition deserves the user's attention. A change alerts
+// only when the next observation is buyable, so marketplace, above-ceiling,
+// and in-store-only noise stays quiet. A blind next state is not a gone; the
+// blind streak owns it. The next live offer after that gap alerts again, which
+// is a deliberate safety choice.
 export function notifyFor(kind, previous, next) {
   if (kind === 'became_buyable') return 'live';
-  if (kind === 'stopped_being_buyable') return 'gone';
+  if (kind === 'stopped_being_buyable') return isBlind(next) ? null : 'gone';
   if (kind === 'availability_changed') {
     if (isBlind(next) || isBlind(previous)) return null;
-    return 'changed';
+    return isBuyable(next) ? 'changed' : null;
   }
-  if (kind === 'price_changed') return 'changed';
+  if (kind === 'price_changed') return isBuyable(next) ? 'changed' : null;
   return null;
 }
 
@@ -106,6 +108,7 @@ export async function runPoller({
   let lastSearchAt = -Infinity;
   let attempted = 0;
   let failed = 0;
+  let feedFailed = false;
 
   for (let i = 0; i < iterations; i++) {
     const cycleStart = now();
@@ -173,6 +176,7 @@ export async function runPoller({
         try {
           await searchCheck();
         } catch (err) {
+          feedFailed = true;
           log(`search check failed: ${err?.message ?? err}`);
         }
         lastSearchAt = now();
@@ -183,6 +187,7 @@ export async function runPoller({
       try {
         await leadCheck();
       } catch (err) {
+        feedFailed = true;
         log(`lead check failed: ${err?.message ?? err}`);
       }
     }
@@ -193,7 +198,7 @@ export async function runPoller({
     }
   }
 
-  return { attempted, failed };
+  return { attempted, failed, feedFailed };
 }
 
 async function requireFile(label, path) {
@@ -276,7 +281,7 @@ export async function main() {
     ? async () => {
         if (Date.now() - lastLeadAt < config.leadsIntervalSec * 1000) return;
         lastLeadAt = Date.now();
-        await runLeadFeed({
+        const result = await runLeadFeed({
           fetchPosts: async () => parseLeadPosts({ ok: true, posts: await daemon.leads(config.leadsUrl) }),
           notifier: async (lead) => {
             await notifyLead(lead);
@@ -286,13 +291,14 @@ export async function main() {
           keywords: config.leadsKeywords,
           notified: leadNotified,
         });
+        if (result.failed) throw new Error('lead feed failed');
       }
     : null;
 
   const searchCheck =
     config.searchesEnabled && searches.length > 0
-      ? () =>
-          runSearchFeed({
+      ? async () => {
+          const result = await runSearchFeed({
             searches,
             fetchProducts: async (entry) =>
               parseSearchProducts({ ok: true, products: await daemon.search(entry.url) }),
@@ -301,7 +307,9 @@ export async function main() {
               textSearch(match);
             },
             statePath: config.searchesStatePath,
-          })
+          });
+          if (result.failed) throw new Error('search feed failed');
+        }
       : null;
 
   try {
@@ -324,6 +332,9 @@ export async function main() {
 
     if (once && summary.attempted > 0 && summary.failed === summary.attempted) {
       throw new Error('Every product check failed');
+    }
+    if (once && summary.feedFailed) {
+      throw new Error('A feed check failed');
     }
   } finally {
     await daemon.close();

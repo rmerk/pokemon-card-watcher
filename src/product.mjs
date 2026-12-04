@@ -50,13 +50,13 @@ export function parseObservation(value, { id }) {
 }
 
 // Buyable means the retailer offers online checkout right now, the offer is
-// first-party, and its price is known and inside the ceiling. A null price
-// means no first-party offer was found, which is how a marketplace-only page
-// presents itself. Treating that as buyable would buy from a reseller.
+// first-party, and its price is known, positive, and inside the ceiling. A null
+// price means no first-party offer was found, which is how a marketplace-only
+// page presents itself. Treating that as buyable would buy from a reseller.
 export function isBuyable(observation) {
   if (observation === null || typeof observation !== 'object') return false;
   if (observation.availability !== AVAILABILITY.IN_STOCK) return false;
-  if (typeof observation.price !== 'number') return false;
+  if (typeof observation.price !== 'number' || !(observation.price > 0)) return false;
   if (observation.maxPrice !== null && observation.price > observation.maxPrice) return false;
   return true;
 }
