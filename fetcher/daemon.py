@@ -373,6 +373,7 @@ class CostcoAdapter(Adapter):
 
     def observe(self, watch):
         page = self.page_for(watch)
+        page.goto(watch["url"], wait_until="domcontentloaded", timeout=45_000)
         if is_challenge_page(page):
             return CHALLENGE, None, "challenge interstitial on product page"
         offer = self.offer(page)

@@ -235,6 +235,16 @@ export async function runSearchFeed({
       previous !== undefined &&
       (!sameKeywords(previous.keywords, entry.keywords) || previous.maxPrice !== entry.maxPrice);
 
+    if (
+      products.length === 0 &&
+      previous !== undefined &&
+      previous.matches.length > 0 &&
+      !changed
+    ) {
+      log(`Search page for ${entry.label} returned no cards. Keeping its previous matches.`);
+      continue;
+    }
+
     if (previous === undefined) {
       log(`No search state for ${entry.label}. Seeding it from this check without a notification.`);
     } else if (changed) {
