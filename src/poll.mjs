@@ -22,12 +22,17 @@ function isObservationState(value, id) {
   }
 }
 
+function emptyWatches() {
+  // A null prototype keeps an id such as "__proto__" an own entry instead of
+  // setting the map's prototype and losing the observation.
+  return Object.create(null);
+}
+
 function isStateFile(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   if (value.version !== STATE_VERSION) return false;
   const watches = value.watches;
-  if (watches === null || typeof watches !== 'object' || Array.isArray(watches)) return false;
-  return Object.entries(watches).every(([id, entry]) => isObservationState(entry, id));
+  return watches !== null && typeof watches === 'object' && !Array.isArray(watches);
 }
 
 async function loadState(path, log) {
@@ -35,7 +40,7 @@ async function loadState(path, log) {
   try {
     text = await readFile(path, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return { version: STATE_VERSION, watches: {} };
+    if (err.code === 'ENOENT') return { state: { version: STATE_VERSION, watches: emptyWatches() }, dropped: 0 };
     throw new Error(`Cannot read state file ${path}: ${err.message}`);
   }
 
@@ -45,11 +50,28 @@ async function loadState(path, log) {
   } catch (err) {
     throw new Error(`State file ${path} is not valid JSON: ${err.message}. Fix or delete it.`);
   }
-  if (!isStateFile(value)) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value) || value.version !== STATE_VERSION) {
     log(`State file ${path} is from an older layout. Reseeding it.`);
-    return { version: STATE_VERSION, watches: {} };
+    return { state: { version: STATE_VERSION, watches: emptyWatches() }, dropped: 0 };
   }
-  return value;
+  if (!isStateFile(value)) {
+    log(`State file ${path} does not hold watch state. Reseeding it.`);
+    return { state: { version: STATE_VERSION, watches: emptyWatches() }, dropped: 0 };
+  }
+
+  // One bad entry must not discard every watch's state. Keep what validates,
+  // name what does not, and let the caller persist the cleaned file.
+  const watches = emptyWatches();
+  let dropped = 0;
+  for (const [id, entry] of Object.entries(value.watches)) {
+    if (isObservationState(entry, id)) {
+      watches[id] = entry;
+    } else {
+      dropped += 1;
+      log(`State file ${path} dropped the entry for ${id}: it is not a valid observation.`);
+    }
+  }
+  return { state: { ...value, watches }, dropped };
 }
 
 // Decide whether a transition deserves the user's attention. A change alerts
@@ -102,18 +124,24 @@ export async function runPoller({
   now = () => Date.now(),
   log = console.log,
 }) {
-  const state = await loadState(statePath, log);
+  const { state, dropped } = await loadState(statePath, log);
   const blindStreak = new Map();
   const blindAlerted = new Set();
   let lastSearchAt = -Infinity;
   let attempted = 0;
   let failed = 0;
   let feedFailed = false;
+  let stateFailed = false;
+  // A cleaned state file still needs one save even when no observation changes.
+  let savePending = dropped > 0;
 
   for (let i = 0; i < iterations; i++) {
     const cycleStart = now();
     const isLast = i + 1 >= iterations;
     let dirty = false;
+    const nextWatches = Object.assign(emptyWatches(), state.watches);
+    const pending = [];
+    const blindPending = [];
 
     const results = await Promise.all(
       watchlist.map(async (watch) => {
@@ -138,11 +166,7 @@ export async function runPoller({
 
       const notify = notifyFor(kind, previous, observation);
       if (notify !== null) {
-        try {
-          await notifier({ previous, next: observation, kind: notify });
-        } catch (err) {
-          log(`notification failed for ${watch.label}: ${err?.message ?? err}`);
-        }
+        pending.push({ watch, previous, next: observation, kind: notify });
       }
 
       // Blind streaks get one alert, then stay quiet until sight returns.
@@ -151,11 +175,7 @@ export async function runPoller({
         blindStreak.set(watch.id, streak);
         if (streak === blindAlertAfter && !blindAlerted.has(watch.id)) {
           blindAlerted.add(watch.id);
-          try {
-            await notifier({ previous, next: observation, kind: 'blind' });
-          } catch (err) {
-            log(`blind alert failed for ${watch.label}: ${err?.message ?? err}`);
-          }
+          blindPending.push({ watch, previous, next: observation, kind: 'blind' });
         }
       } else {
         blindStreak.set(watch.id, 0);
@@ -163,12 +183,43 @@ export async function runPoller({
       }
 
       if (kind !== 'unchanged') {
-        state.watches[watch.id] = observation;
+        nextWatches[watch.id] = observation;
         dirty = true;
       }
     }
 
-    if (dirty) await writeJsonAtomic(statePath, state);
+    // The persisted observation is the gate for a transition alert. Save first,
+    // then deliver what the save recorded. A failed save keeps the old in-memory
+    // state, suppresses this cycle's transitions, and retries next cycle, which
+    // re-detects them against the still-persisted previous state.
+    if (dirty || savePending) {
+      try {
+        await writeJsonAtomic(statePath, { ...state, watches: nextWatches });
+        state.watches = nextWatches;
+        savePending = false;
+      } catch (err) {
+        stateFailed = true;
+        savePending = true;
+        pending.length = 0;
+        log(`state save failed: ${err?.message ?? err}`);
+      }
+    }
+
+    for (const change of pending) {
+      try {
+        await notifier(change);
+      } catch (err) {
+        log(`notification failed for ${change.watch.label}: ${err?.message ?? err}`);
+      }
+    }
+
+    for (const change of blindPending) {
+      try {
+        await notifier(change);
+      } catch (err) {
+        log(`blind alert failed for ${change.watch.label}: ${err?.message ?? err}`);
+      }
+    }
 
     if (searchCheck !== null) {
       const at = now();
@@ -198,7 +249,7 @@ export async function runPoller({
     }
   }
 
-  return { attempted, failed, feedFailed };
+  return { attempted, failed, feedFailed, stateFailed };
 }
 
 async function requireFile(label, path) {
@@ -213,7 +264,19 @@ export async function main() {
   const config = readConfig();
   const once = process.argv.includes('--once');
   const watchlist = await loadWatchlist(config.watchlistPath);
-  const searches = config.searchesEnabled ? await loadSearches(config.searchesPath) : [];
+  const searchFeed = { entries: [], error: null, missing: false };
+  if (config.searchesEnabled) {
+    try {
+      await access(config.searchesPath);
+    } catch (err) {
+      if (err.code === 'ENOENT') searchFeed.missing = true;
+    }
+    try {
+      searchFeed.entries = await loadSearches(config.searchesPath);
+    } catch (err) {
+      searchFeed.error = err;
+    }
+  }
 
   await requireFile('the Python interpreter', config.pythonPath);
   await requireFile('the daemon', config.daemonPath);
@@ -227,6 +290,7 @@ export async function main() {
     pythonPath: config.pythonPath,
     scriptPath: config.daemonPath,
     timeoutMs: config.daemonTimeoutSec * 1000,
+    daemonArgs: config.headless ? [] : ['--headed'],
     log: console.log,
   });
 
@@ -262,14 +326,25 @@ export async function main() {
 
   if (!config.searchesEnabled) {
     console.log('Search feed disabled.');
-  } else if (searches.length === 0) {
-    console.log('Search feed: no entries.');
+  } else if (searchFeed.error !== null) {
+    console.log(`Search feed is broken: ${searchFeed.error.message}`);
+    console.log(
+      `  Fix or remove ${config.searchesPath} and restart to enable the search feed. ` +
+        'The product watches keep running.',
+    );
+  } else if (searchFeed.missing) {
+    console.log(
+      `Search feed: ${config.searchesPath} is missing. ` +
+        'Create it with a JSON array of entries to enable the feed.',
+    );
+  } else if (searchFeed.entries.length === 0) {
+    console.log(`Search feed: ${config.searchesPath} has no entries.`);
   } else {
     console.log(
-      `Search feed: ${searches.length} entries every ${config.searchesIntervalSec}s ` +
+      `Search feed: ${searchFeed.entries.length} entries every ${config.searchesIntervalSec}s ` +
         `(state ${config.searchesStatePath})`,
     );
-    for (const entry of searches) {
+    for (const entry of searchFeed.entries) {
       const ceiling = entry.maxPrice === null ? 'no ceiling' : `max $${entry.maxPrice}`;
       console.log(`  ${entry.label}: ${entry.url} (${entry.keywords.join(', ')}, ${ceiling})`);
     }
@@ -296,10 +371,10 @@ export async function main() {
     : null;
 
   const searchCheck =
-    config.searchesEnabled && searches.length > 0
+    config.searchesEnabled && searchFeed.error === null && searchFeed.entries.length > 0
       ? async () => {
           const result = await runSearchFeed({
-            searches,
+            searches: searchFeed.entries,
             fetchProducts: async (entry) =>
               parseSearchProducts({ ok: true, products: await daemon.search(entry.url) }),
             notifier: async (match) => {
@@ -335,6 +410,12 @@ export async function main() {
     }
     if (once && summary.feedFailed) {
       throw new Error('A feed check failed');
+    }
+    if (once && summary.stateFailed) {
+      throw new Error('A state save failed');
+    }
+    if (once && searchFeed.error !== null) {
+      throw searchFeed.error;
     }
   } finally {
     await daemon.close();

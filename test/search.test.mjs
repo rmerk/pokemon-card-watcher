@@ -259,6 +259,7 @@ test('the first check of a search seeds it silently and saves the record', async
         keywords: ['30th'],
         maxPrice: 179.99,
         matches: [UPC],
+        seen: [UPC.url],
       },
     },
   });
@@ -310,6 +311,11 @@ test('a match already in the previous record stays silent on the next run', asyn
   await feed({ statePath, products: [UPC, ETB], notifier: (match) => notified.push(match) });
 
   assert.deepEqual(notified, []);
+  assert.deepEqual(
+    (await readState(statePath)).searches[SEARCH_URL].seen,
+    [UPC.url, ETB.url],
+    'an old record without seen derives it from its matches',
+  );
 });
 
 test('a match that disappears is dropped without a notification', async (t) => {
@@ -499,17 +505,99 @@ test('a changed price ceiling re-seeds the entry without notifying', async (t) =
   assert.deepEqual(saved.matches, [ETB]);
 });
 
-test('an invalid search state file seeds silently', async (t) => {
+test('a seen list that omits a URL in matches does not re-notify it', async (t) => {
   const statePath = await tempStatePath(t);
-  await writeFile(statePath, '{');
+  await writeFile(
+    statePath,
+    JSON.stringify({ searches: { [SEARCH_URL]: record([UPC], { seen: [] }) } }),
+  );
   const notified = [];
-  const logs = [];
 
-  await feed({ statePath, products: [UPC], notifier: (match) => notified.push(match), logs });
+  await feed({ statePath, products: [UPC], notifier: (match) => notified.push(match) });
 
   assert.deepEqual(notified, []);
-  assert.ok(logs.some((line) => line.includes('not valid JSON')), logs.join('\n'));
-  assert.deepEqual((await readState(statePath)).searches[SEARCH_URL].matches, [UPC]);
+  const saved = (await readState(statePath)).searches[SEARCH_URL];
+  assert.deepEqual(saved.seen, [UPC.url]);
+});
+
+test('a changed config with a zero-card render does not save an empty generation', async (t) => {
+  const statePath = await tempStatePath(t);
+  await writeFile(statePath, JSON.stringify({ searches: { [SEARCH_URL]: record([UPC]) } }));
+  const changed = { ...SEARCH, maxPrice: 200 };
+  const logs = [];
+
+  await runSearchFeed({
+    searches: [changed],
+    fetchProducts: async () => [],
+    notifier: () => {},
+    statePath,
+    log: (line) => logs.push(line),
+    now: () => CHECKED_AT,
+  });
+
+  const kept = (await readState(statePath)).searches[SEARCH_URL];
+  assert.deepEqual(kept.matches, [UPC], 'a zero-card render replaced the saved matches');
+  assert.equal(kept.maxPrice, SEARCH.maxPrice, 'a zero-card render replaced the saved config');
+  assert.ok(logs.some((line) => line.includes('no cards')), logs.join('\n'));
+
+  const notified = [];
+  await runSearchFeed({
+    searches: [changed],
+    fetchProducts: async () => [UPC],
+    notifier: (match) => notified.push(match),
+    statePath,
+    log: () => {},
+    now: () => CHECKED_AT,
+  });
+
+  assert.deepEqual(notified, []);
+  const saved = (await readState(statePath)).searches[SEARCH_URL];
+  assert.equal(saved.maxPrice, 200);
+  assert.deepEqual(saved.seen, [UPC.url]);
+});
+
+test('a corrupt search state file fails loudly and is left untouched', async (t) => {
+  const statePath = await tempStatePath(t);
+  const corrupt = '{';
+  await writeFile(statePath, corrupt);
+  const before = await readFile(statePath);
+  const notified = [];
+
+  await assert.rejects(
+    feed({ statePath, products: [UPC], notifier: (match) => notified.push(match) }),
+    (err) => {
+      assert.ok(err.message.includes(statePath), err.message);
+      assert.match(err.message, /not valid JSON/i);
+      assert.match(err.message, /fix or delete/i);
+      assert.match(err.message, /not overwritten/i);
+      return true;
+    },
+  );
+
+  assert.deepEqual(notified, []);
+  assert.ok((await readFile(statePath)).equals(before), 'the corrupt search state was overwritten');
+});
+
+test('a search state file with the wrong shape fails loudly and is left untouched', async (t) => {
+  const statePath = await tempStatePath(t);
+  const corrupt = JSON.stringify({ searches: { [SEARCH_URL]: 'not a record' } });
+  await writeFile(statePath, corrupt);
+  const before = await readFile(statePath);
+  const notified = [];
+
+  await assert.rejects(
+    feed({ statePath, products: [UPC], notifier: (match) => notified.push(match) }),
+    (err) => {
+      assert.ok(err.message.includes(statePath), err.message);
+      assert.match(err.message, /does not hold search state/i);
+      assert.match(err.message, /fix or delete/i);
+      assert.match(err.message, /not overwritten/i);
+      return true;
+    },
+  );
+
+  assert.deepEqual(notified, []);
+  assert.ok((await readFile(statePath)).equals(before), 'the corrupt search state was overwritten');
 });
 
 test('a failed search-state save does not re-notify the same match', async (t) => {

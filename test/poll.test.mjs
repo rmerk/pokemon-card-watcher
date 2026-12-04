@@ -322,6 +322,49 @@ test('state is only written when something changed', async (t) => {
   assert.equal(await readFile(statePath, 'utf8'), first);
 });
 
+test('a watch id of __proto__ keeps its own saved state', async (t) => {
+  const protoWatch = { ...WATCH, id: '__proto__', label: 'Proto Watch (Pokemon Center)' };
+  const stored = observation({
+    id: protoWatch.id,
+    label: protoWatch.label,
+    availability: AVAILABILITY.OUT_OF_STOCK,
+  });
+  const statePath = await tempState(
+    t,
+    JSON.stringify({ version: 2, watches: { [protoWatch.id]: stored } }),
+  );
+  const changes = [];
+  const runOnce = () =>
+    runPoller({
+      watchlist: [protoWatch],
+      observe: async () =>
+        observation({
+          id: protoWatch.id,
+          label: protoWatch.label,
+          availability: AVAILABILITY.IN_STOCK,
+          display: 'AVAILABLE',
+        }),
+      notifier: async (change) => changes.push(change),
+      statePath,
+      tickMs: 1,
+      iterations: 1,
+      blindAlertAfter: 3,
+      sleep: async () => {},
+      now: () => 0,
+      log: () => {},
+    });
+
+  await runOnce();
+  assert.equal(changes.length, 1, 'the first run must alert once');
+
+  const saved = JSON.parse(await readFile(statePath, 'utf8'));
+  assert.equal(Object.hasOwn(saved.watches, protoWatch.id), true, 'the entry was not saved');
+  assert.equal(saved.watches[protoWatch.id].availability, AVAILABILITY.IN_STOCK);
+
+  await runOnce();
+  assert.equal(changes.length, 1, 'the saved state must prevent a second alert');
+});
+
 test('the search check runs on its own interval, not every product cycle', async (t) => {
   const statePath = await tempState(t);
   let clock = 0;
