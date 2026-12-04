@@ -5,7 +5,7 @@ import { startDaemon } from './daemon-client.mjs';
 import { makeLeadTexter, makeLiveTexter, makeSearchTexter } from './imessage.mjs';
 import { parseLeadPosts, runLeadFeed } from './leads.mjs';
 import { makeLeadNotifier, makeNotifier, makeSearchNotifier } from './notify.mjs';
-import { AVAILABILITY, isBlind, parseObservation, transition } from './product.mjs';
+import { AVAILABILITY, isBlind, isBuyable, parseObservation, transition } from './product.mjs';
 import { loadSearches, parseSearchProducts, runSearchFeed } from './search.mjs';
 import { writeJsonAtomic } from './state-file.mjs';
 import { loadWatchlist } from './watchlist.mjs';
@@ -52,17 +52,19 @@ async function loadState(path, log) {
   return value;
 }
 
-// Decide whether a transition deserves the user's attention. Blind states are
-// excluded here because they say nothing about the item; they get their own
-// alert once the watcher has been blind long enough to matter.
+// Decide whether a transition deserves the user's attention. A change alerts
+// only when the next observation is buyable, so marketplace, above-ceiling,
+// and in-store-only noise stays quiet. A blind next state is not a gone; the
+// blind streak owns it. The next live offer after that gap alerts again, which
+// is a deliberate safety choice.
 export function notifyFor(kind, previous, next) {
   if (kind === 'became_buyable') return 'live';
-  if (kind === 'stopped_being_buyable') return 'gone';
+  if (kind === 'stopped_being_buyable') return isBlind(next) ? null : 'gone';
   if (kind === 'availability_changed') {
     if (isBlind(next) || isBlind(previous)) return null;
-    return 'changed';
+    return isBuyable(next) ? 'changed' : null;
   }
-  if (kind === 'price_changed') return 'changed';
+  if (kind === 'price_changed') return isBuyable(next) ? 'changed' : null;
   return null;
 }
 

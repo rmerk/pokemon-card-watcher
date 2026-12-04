@@ -98,8 +98,11 @@ async function loadSeen(path, log) {
   return { seen: value.seen, seeded: false };
 }
 
-function capSeen(ids) {
-  return [...new Set(ids)].sort(compareIdsNewestFirst).slice(0, MAX_SEEN);
+function capSeen(ids, currentIds) {
+  const unique = [...new Set(ids)].sort(compareIdsNewestFirst);
+  const kept = new Set(unique.slice(0, MAX_SEEN));
+  for (const id of currentIds) kept.add(id);
+  return [...kept].sort(compareIdsNewestFirst);
 }
 
 export async function runLeadFeed({
@@ -140,6 +143,11 @@ export async function runLeadFeed({
     }
   }
 
-  await writeJsonAtomic(statePath, { seen: capSeen([...posts.map((post) => post.id), ...seen]) });
+  await writeJsonAtomic(statePath, {
+    seen: capSeen(
+      [...posts.map((post) => post.id), ...seen],
+      posts.map((post) => post.id),
+    ),
+  });
   notified.clear();
 }

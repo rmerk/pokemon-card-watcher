@@ -90,12 +90,17 @@ test('notifyFor ignores a change that involves a blind state', () => {
   assert.equal(notifyFor('availability_changed', blind, observation()), null);
 });
 
-test('notifyFor reports a plain change and a price change', () => {
+test('notifyFor stays quiet for a plain change to a non-buyable state', () => {
   assert.equal(
     notifyFor('availability_changed', observation(), observation({ availability: AVAILABILITY.UNAVAILABLE })),
-    'changed',
+    null,
   );
-  assert.equal(notifyFor('price_changed', observation(), observation({ price: 169.99 })), 'changed');
+});
+
+test('notifyFor reports a price change while buyable', () => {
+  const buyable = observation({ availability: AVAILABILITY.IN_STOCK, price: 179.99 });
+  const cheaper = observation({ availability: AVAILABILITY.IN_STOCK, price: 169.99 });
+  assert.equal(notifyFor('price_changed', buyable, cheaper), 'changed');
 });
 
 test('notifyFor stays quiet for a seed and for unchanged', () => {

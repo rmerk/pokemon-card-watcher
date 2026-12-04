@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cloakbrowser import launch_persistent_context
 
 from labels import page_availability
-from pricing import first_party_offer, read_price, read_total
+from pricing import NEW_CONDITION, first_party_offer, read_price, read_total
 
 PROFILE = "/Users/rchoi/Developer/personal/pokemon-card-watcher/.state/profile"
 ORDERS_DIR = "/Users/rchoi/Developer/personal/pokemon-card-watcher/.state/orders"
@@ -132,6 +132,32 @@ def normalize_price(text):
     return price if math.isfinite(price) else None
 
 
+def offer_price(value):
+    """A positive price from a JSON-LD value, or None.
+
+    Costco publishes the price as a number, but a currency string with
+    thousands separators shows up on some pages. Zero and negative prices are
+    placeholders, not offers.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        price = float(value)
+    elif isinstance(value, str):
+        text = value.strip().replace("$", "").replace(",", "")
+        if text == "":
+            return None
+        try:
+            price = float(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    if not math.isfinite(price) or price <= 0:
+        return None
+    return price
+
+
 def read_search_products(page):
     products = []
     for card in page.evaluate(SEARCH_EXTRACT_JS):
@@ -220,8 +246,8 @@ def clear_stale_lock(profile):
     log(f"cleared a stale browser profile lock left by pid {pid}")
 
 
-def read_product(page):
-    """Read the first Product JSON-LD block. Returns (name, offers)."""
+def read_product_blocks(page):
+    """Yield (name, sku, offers) for every Product JSON-LD block on the page."""
     html = page.content()
     for match in LD_JSON.finditer(html):
         try:
@@ -229,17 +255,36 @@ def read_product(page):
         except json.JSONDecodeError:
             continue
         for block in data if isinstance(data, list) else [data]:
-            if isinstance(block, dict) and block.get("@type") == "Product":
-                offers = block.get("offers")
-                if isinstance(offers, dict):
-                    offers = [offers]
-                return block.get("name"), offers if isinstance(offers, list) else []
+            if not isinstance(block, dict) or block.get("@type") != "Product":
+                continue
+            offers = block.get("offers")
+            if isinstance(offers, dict):
+                offers = [offers]
+            yield block.get("name"), block.get("sku"), offers if isinstance(offers, list) else []
+
+
+def read_product(page):
+    """Read the first Product JSON-LD block. Returns (name, offers)."""
+    for name, _sku, offers in read_product_blocks(page):
+        return name, offers
     return None, []
+
+
+def is_challenge_html(html):
+    """True for a short challenge stub that carries Costco's KPSDK markers.
+
+    Costco's 429 page is 864 bytes and names KPSDK and ips.js. A real product
+    page is longer, so the length gate keeps a vendor script tag on a real page
+    from reading as a challenge.
+    """
+    return len(html) < 2000 and ("KPSDK" in html or "ips.js" in html)
 
 
 def is_challenge_page(page):
     """True only for a real challenge interstitial, not a vendor script tag."""
     try:
+        if is_challenge_html(page.content()):
+            return True
         return page.evaluate(
             """() => {
                 for (const f of document.querySelectorAll('iframe')) {
@@ -364,37 +409,72 @@ class CostcoAdapter(Adapter):
     name = "costco"
     min_interval_s = 60.0
 
-    def offer(self, page):
-        _, offers = read_product(page)
-        for offer in offers or []:
-            if isinstance(offer, dict) and offer.get("price") is not None:
+    def product_for(self, watch, page):
+        """The Product block for this watch, or (None, []) when it is ambiguous."""
+        blocks = list(read_product_blocks(page))
+        sku = watch.get("sku")
+        if sku:
+            for name, block_sku, offers in blocks:
+                if block_sku is not None and str(block_sku) == str(sku):
+                    return name, offers
+            return None, []
+        if len(blocks) == 1:
+            name, _sku, offers = blocks[0]
+            return name, offers
+        return None, []
+
+    def offer(self, watch, page):
+        """The first new first-party offer, preferring one that is in stock."""
+        wanted = (watch.get("seller") or "").strip().lower()
+        _name, offers = self.product_for(watch, page)
+        qualified = []
+        for offer in offers:
+            if not isinstance(offer, dict):
+                continue
+            seller = offer.get("seller")
+            if seller is not None:
+                if isinstance(seller, dict):
+                    seller = seller.get("name")
+                if not isinstance(seller, str) or seller.strip().lower() != wanted:
+                    continue
+            condition = offer.get("itemCondition")
+            if condition is not None:
+                if not isinstance(condition, str):
+                    continue
+                if condition.rsplit("/", 1)[-1].strip().lower() != NEW_CONDITION:
+                    continue
+            if offer_price(offer.get("price")) is None:
+                continue
+            qualified.append(offer)
+        for offer in qualified:
+            state = str(offer.get("availability") or "").rsplit("/", 1)[-1]
+            if COSTCO_STATES.get(state) == IN_STOCK:
                 return offer
-        return None
+        return qualified[0] if qualified else None
 
     def observe(self, watch):
         page = self.page_for(watch)
         page.goto(watch["url"], wait_until="domcontentloaded", timeout=45_000)
+        self.daemon.jsonld_cache.pop(watch["id"], None)
         if is_challenge_page(page):
             return CHALLENGE, None, "challenge interstitial on product page"
-        offer = self.offer(page)
+        offer = self.offer(watch, page)
         if offer is None:
-            return UNKNOWN, None, "no priced offer in the Product JSON-LD"
+            return UNKNOWN, None, "no new first-party offer in the Product JSON-LD"
         state = str(offer.get("availability") or "").rsplit("/", 1)[-1]
         availability = COSTCO_STATES.get(state, UNKNOWN)
-        return availability, state or None, f"availability={state} price={offer.get('price')}"
+        price = offer_price(offer.get("price"))
+        return availability, state or None, f"availability={state} price={price}"
 
     def jsonld(self, watch, page):
-        """Costco's offer has no seller, so the price is the first priced offer."""
+        """The name of the watch's Product block and its first-party price."""
         cache = self.daemon.jsonld_cache.setdefault(watch["id"], {})
         age = time.time() - cache.get("at", 0)
         if cache.get("at") and age < self.jsonld_ttl_s:
             return cache["name"], cache["price"]
-        name, _ = read_product(page)
-        offer = self.offer(page)
-        try:
-            price = float(offer["price"]) if offer is not None else None
-        except (TypeError, ValueError):
-            price = None
+        name, _offers = self.product_for(watch, page)
+        offer = self.offer(watch, page)
+        price = None if offer is None else offer_price(offer.get("price"))
         cache.update({"at": time.time(), "name": name, "price": price})
         return name, price
 

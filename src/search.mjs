@@ -235,13 +235,15 @@ export async function runSearchFeed({
       previous !== undefined &&
       (!sameKeywords(previous.keywords, entry.keywords) || previous.maxPrice !== entry.maxPrice);
 
-    if (
-      products.length === 0 &&
-      previous !== undefined &&
-      previous.matches.length > 0 &&
-      !changed
-    ) {
-      log(`Search page for ${entry.label} returned no cards. Keeping its previous matches.`);
+    if (products.length === 0 && !changed) {
+      if (previous === undefined) {
+        log(
+          `Search page for ${entry.label} returned no cards. ` +
+            'Waiting for a non-empty render to seed.',
+        );
+      } else {
+        log(`Search page for ${entry.label} returned no cards. Keeping its previous matches.`);
+      }
       continue;
     }
 
