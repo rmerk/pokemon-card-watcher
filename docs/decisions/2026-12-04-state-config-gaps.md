@@ -105,3 +105,33 @@ before and after output for every repro.
 - Evidence: `f8` repro goes from seven docs violations to none, with captured
   `hold:start` `{holdId, url}`, `hold:poll` `{holdId}`, and `hold:stop`
   `{holdId}`.
+
+## Adversarial follow-ups (2026-12-04)
+
+The independent verifier re-ran every repro on the base and the head and probed
+the edge cases. It found four issues in this branch and two pre-existing ones.
+
+Fixed in this branch:
+
+- The repro README documented `node --test test/repro/`, which the Node runner
+  treats as a module path. The working command is the quoted glob
+  `node --test 'test/repro/*.test.mjs'`.
+- A watch id of `__proto__` lost its entry in the per-entry state rewrite:
+  `watches[id] = entry` set the map's prototype instead of adding an own entry.
+  State maps now have a null prototype. Covered in `test/poll.test.mjs`.
+- A `seen` list that omitted a URL present in `matches` re-notified that URL.
+  The dedupe set now unions `seen` with `matches`. Covered in
+  `test/search.test.mjs`.
+- A config change plus a zero-card render saved an empty generation, so the
+  product re-announced when it returned. A zero-card render now never writes,
+  even when the config changed. Covered in `test/search.test.mjs`.
+- The F2 repro inherited `POKE_SEARCHES_ENABLED` from the shell. It now sets it
+  explicitly, so the repro is reproducible from any shell.
+
+Reported, not fixed:
+
+- The search feed still notifies before it saves, so a failed search-state save
+  duplicates a `found` alert across processes. This is the same class as F4 but
+  pre-existing and outside the product-state scope. Fixing it changes the search
+  notification tradeoff (a failed notification would lose the alert instead of
+  retrying), so it is left as a follow-up.

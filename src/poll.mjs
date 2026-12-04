@@ -22,6 +22,12 @@ function isObservationState(value, id) {
   }
 }
 
+function emptyWatches() {
+  // A null prototype keeps an id such as "__proto__" an own entry instead of
+  // setting the map's prototype and losing the observation.
+  return Object.create(null);
+}
+
 function isStateFile(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   if (value.version !== STATE_VERSION) return false;
@@ -34,7 +40,7 @@ async function loadState(path, log) {
   try {
     text = await readFile(path, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return { state: { version: STATE_VERSION, watches: {} }, dropped: 0 };
+    if (err.code === 'ENOENT') return { state: { version: STATE_VERSION, watches: emptyWatches() }, dropped: 0 };
     throw new Error(`Cannot read state file ${path}: ${err.message}`);
   }
 
@@ -46,16 +52,16 @@ async function loadState(path, log) {
   }
   if (value === null || typeof value !== 'object' || Array.isArray(value) || value.version !== STATE_VERSION) {
     log(`State file ${path} is from an older layout. Reseeding it.`);
-    return { state: { version: STATE_VERSION, watches: {} }, dropped: 0 };
+    return { state: { version: STATE_VERSION, watches: emptyWatches() }, dropped: 0 };
   }
   if (!isStateFile(value)) {
     log(`State file ${path} does not hold watch state. Reseeding it.`);
-    return { state: { version: STATE_VERSION, watches: {} }, dropped: 0 };
+    return { state: { version: STATE_VERSION, watches: emptyWatches() }, dropped: 0 };
   }
 
   // One bad entry must not discard every watch's state. Keep what validates,
   // name what does not, and let the caller persist the cleaned file.
-  const watches = {};
+  const watches = emptyWatches();
   let dropped = 0;
   for (const [id, entry] of Object.entries(value.watches)) {
     if (isObservationState(entry, id)) {
@@ -133,7 +139,7 @@ export async function runPoller({
     const cycleStart = now();
     const isLast = i + 1 >= iterations;
     let dirty = false;
-    const nextWatches = { ...state.watches };
+    const nextWatches = Object.assign(emptyWatches(), state.watches);
     const pending = [];
     const blindPending = [];
 

@@ -243,7 +243,7 @@ export async function runSearchFeed({
       previous !== undefined &&
       (!sameKeywords(previous.keywords, entry.keywords) || previous.maxPrice !== entry.maxPrice);
 
-    if (products.length === 0 && !changed) {
+    if (products.length === 0) {
       if (previous === undefined) {
         log(
           `Search page for ${entry.label} returned no cards. ` +
@@ -263,7 +263,12 @@ export async function runSearchFeed({
       log(`Search entry for ${entry.label} changed. Re-seeding it without a notification.`);
       seen = matches.map((match) => match.url);
     } else {
-      const seenUrls = new Set(previous.seen ?? previous.matches.map((match) => match.url));
+      // A URL in the saved matches was already seen, even if an older or
+      // hand-edited record has a seen list that omits it.
+      const seenUrls = new Set([
+        ...(previous.seen ?? []),
+        ...previous.matches.map((match) => match.url),
+      ]);
       let notifyFailed = false;
       for (const product of matches) {
         if (seenUrls.has(product.url)) continue;
