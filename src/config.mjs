@@ -67,5 +67,9 @@ export function readConfig(env = process.env) {
     leadsIntervalSec: readInteger(env, 'POKE_LEADS_INTERVAL_SEC', 600, 60, 3600),
     leadsEnabled: readBoolean(env, 'POKE_LEADS_ENABLED', true),
     leadsStatePath: readString(env, 'POKE_LEADS_STATE_PATH') || '.state/leads.json',
+    searchesPath: readString(env, 'POKE_SEARCHES_PATH') || 'searches.json',
+    searchesIntervalSec: readInteger(env, 'POKE_SEARCHES_INTERVAL_SEC', 300, 60, 3600),
+    searchesEnabled: readBoolean(env, 'POKE_SEARCHES_ENABLED', true),
+    searchesStatePath: readString(env, 'POKE_SEARCHES_STATE_PATH') || '.state/searches.json',
   };
 }

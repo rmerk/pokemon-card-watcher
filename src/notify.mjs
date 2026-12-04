@@ -44,6 +44,18 @@ export function formatLead({ checkedAt, keyword, post }) {
   ].join('  ');
 }
 
+export function formatSearchMatch({ checkedAt, entry, product }) {
+  const price = product.price == null ? 'price unknown' : `$${product.price}`;
+  return [
+    localDateTime(checkedAt),
+    'found',
+    oneLine(entry.label),
+    price,
+    oneLine(product.title),
+    oneLine(product.url),
+  ].join('  ');
+}
+
 // Text is untrusted, so it travels as argv and never touches a shell.
 // The -- stops osascript from reading the text as options.
 function showMacNotification(title, body, log) {
@@ -89,5 +101,17 @@ export function makeLeadNotifier({ macNotify = true, log = console.log } = {}) {
 
     const body = `${oneLine(lead.keyword)}: ${preview(lead.post.text)}`;
     showMacNotification('Pokemon drop lead', body, log);
+  };
+}
+
+export function makeSearchNotifier({ macNotify = true, log = console.log } = {}) {
+  const useOsascript = macNotify && process.platform === 'darwin';
+
+  return function notifySearch({ checkedAt, entry, product }) {
+    log(formatSearchMatch({ checkedAt, entry, product }));
+    if (!useOsascript) return;
+
+    const body = `${oneLine(entry.label)}: ${formatPrice(product.price)} ${oneLine(product.title)}`;
+    showMacNotification('Pokemon product found', body, log);
   };
 }

@@ -25,6 +25,10 @@ test('readConfig returns the documented defaults', () => {
     leadsIntervalSec: 600,
     leadsEnabled: true,
     leadsStatePath: '.state/leads.json',
+    searchesPath: 'searches.json',
+    searchesIntervalSec: 300,
+    searchesEnabled: true,
+    searchesStatePath: '.state/searches.json',
   });
 });
 
@@ -47,6 +51,10 @@ test('readConfig reads every setting from the environment', () => {
     POKE_LEADS_INTERVAL_SEC: '120',
     POKE_LEADS_ENABLED: 'off',
     POKE_LEADS_STATE_PATH: 'ls.json',
+    POKE_SEARCHES_PATH: '/tmp/searches.json',
+    POKE_SEARCHES_INTERVAL_SEC: '120',
+    POKE_SEARCHES_ENABLED: '0',
+    POKE_SEARCHES_STATE_PATH: '/tmp/searches-state.json',
   });
 
   assert.equal(config.watchlistPath, 'w.json');
@@ -66,6 +74,10 @@ test('readConfig reads every setting from the environment', () => {
   assert.equal(config.leadsIntervalSec, 120);
   assert.equal(config.leadsEnabled, false);
   assert.equal(config.leadsStatePath, 'ls.json');
+  assert.equal(config.searchesPath, '/tmp/searches.json');
+  assert.equal(config.searchesIntervalSec, 120);
+  assert.equal(config.searchesEnabled, false);
+  assert.equal(config.searchesStatePath, '/tmp/searches-state.json');
 });
 
 test('readConfig rejects a tick outside 500ms to 60s', () => {
@@ -115,4 +127,17 @@ test('readConfig rejects a boolean that is not a known spelling', () => {
 test('readConfig treats a blank value as unset', () => {
   assert.equal(readConfig({ POKE_TICK_MS: '   ' }).tickMs, 2000);
   assert.equal(readConfig({ POKE_ZIP_CODE: '  ' }).zipCode, '55423');
+});
+
+test('readConfig rejects a search interval outside 60 to 3600 seconds', () => {
+  for (const value of ['59', '3601', '2.5']) {
+    assert.throws(
+      () => readConfig({ POKE_SEARCHES_INTERVAL_SEC: value }),
+      /POKE_SEARCHES_INTERVAL_SEC/,
+    );
+  }
+});
+
+test('readConfig rejects an unknown search boolean and names the variable', () => {
+  assert.throws(() => readConfig({ POKE_SEARCHES_ENABLED: 'sometimes' }), /POKE_SEARCHES_ENABLED/);
 });

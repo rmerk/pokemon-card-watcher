@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatChange, formatLead, makeNotifier } from '../src/notify.mjs';
+import {
+  formatChange,
+  formatLead,
+  formatSearchMatch,
+  makeNotifier,
+  makeSearchNotifier,
+} from '../src/notify.mjs';
 import { AVAILABILITY } from '../src/product.mjs';
 
 const URL = 'https://www.pokemoncenter.com/product/10-10448-121';
@@ -84,4 +90,60 @@ test('makeNotifier logs the change and does not call osascript when disabled', (
   notify({ previous: undefined, next: observation(), kind: 'live' });
   assert.equal(logged.length, 1);
   assert.match(logged[0], /\bLIVE\b/);
+});
+
+const SEARCH_ENTRY = { label: 'Costco 30th Celebration' };
+const SEARCH_PRODUCT = {
+  title: 'Pokemon TCG 30th Celebration Ultra-Premium Collection',
+  price: 179.99,
+  url: 'https://www.costco.com/pokemon-tcg-30th-celebration.product.100123.html',
+};
+
+test('formatSearchMatch prints one line with the local time, found, label, price, title, and url', () => {
+  const line = formatSearchMatch({
+    checkedAt: '2026-12-04T10:00:00.000Z',
+    entry: SEARCH_ENTRY,
+    product: SEARCH_PRODUCT,
+  });
+
+  assert.equal(line.includes('\n'), false);
+  assert.match(
+    line,
+    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}  found  Costco 30th Celebration  \$179\.99  Pokemon TCG 30th Celebration Ultra-Premium Collection  https:\/\/www\.costco\.com\/pokemon-tcg-30th-celebration\.product\.100123\.html$/,
+  );
+});
+
+test('formatSearchMatch prints price unknown when the product has no price', () => {
+  const line = formatSearchMatch({
+    checkedAt: '2026-12-04T10:00:00.000Z',
+    entry: SEARCH_ENTRY,
+    product: { ...SEARCH_PRODUCT, price: null },
+  });
+
+  assert.ok(line.includes('  price unknown  '), line);
+});
+
+test('formatSearchMatch keeps a title with a newline on one line', () => {
+  const line = formatSearchMatch({
+    checkedAt: '2026-12-04T10:00:00.000Z',
+    entry: SEARCH_ENTRY,
+    product: { ...SEARCH_PRODUCT, title: 'Box\nline two' },
+  });
+
+  assert.equal(line.includes('\n'), false);
+  assert.ok(line.includes('Box line two'), line);
+});
+
+test('makeSearchNotifier logs the match line and stays quiet off macOS', () => {
+  const lines = [];
+  const notify = makeSearchNotifier({ macNotify: false, log: (line) => lines.push(line) });
+
+  notify({
+    checkedAt: '2026-12-04T10:00:00.000Z',
+    entry: SEARCH_ENTRY,
+    product: SEARCH_PRODUCT,
+  });
+
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /  found  Costco 30th Celebration  \$179\.99  Pokemon TCG 30th/);
 });

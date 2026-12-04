@@ -2,10 +2,11 @@ import { access, readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { readConfig } from './config.mjs';
 import { startDaemon } from './daemon-client.mjs';
-import { makeLeadTexter, makeLiveTexter } from './imessage.mjs';
+import { makeLeadTexter, makeLiveTexter, makeSearchTexter } from './imessage.mjs';
 import { parseLeadPosts, runLeadFeed } from './leads.mjs';
-import { makeLeadNotifier, makeNotifier } from './notify.mjs';
+import { makeLeadNotifier, makeNotifier, makeSearchNotifier } from './notify.mjs';
 import { AVAILABILITY, isBlind, parseObservation, transition } from './product.mjs';
+import { loadSearches, parseSearchProducts, runSearchFeed } from './search.mjs';
 import { writeJsonAtomic } from './state-file.mjs';
 import { loadWatchlist } from './watchlist.mjs';
 
@@ -92,6 +93,8 @@ export async function runPoller({
   tickMs,
   iterations = Infinity,
   blindAlertAfter = 5,
+  searchCheck = null,
+  searchIntervalMs = 0,
   leadCheck = null,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = () => Date.now(),
@@ -100,6 +103,7 @@ export async function runPoller({
   const state = await loadState(statePath, log);
   const blindStreak = new Map();
   const blindAlerted = new Set();
+  let lastSearchAt = -Infinity;
   let attempted = 0;
   let failed = 0;
 
@@ -163,6 +167,18 @@ export async function runPoller({
 
     if (dirty) await writeJsonAtomic(statePath, state);
 
+    if (searchCheck !== null) {
+      const at = now();
+      if (at - lastSearchAt >= searchIntervalMs) {
+        try {
+          await searchCheck();
+        } catch (err) {
+          log(`search check failed: ${err?.message ?? err}`);
+        }
+        lastSearchAt = now();
+      }
+    }
+
     if (leadCheck !== null) {
       try {
         await leadCheck();
@@ -192,6 +208,7 @@ export async function main() {
   const config = readConfig();
   const once = process.argv.includes('--once');
   const watchlist = await loadWatchlist(config.watchlistPath);
+  const searches = config.searchesEnabled ? await loadSearches(config.searchesPath) : [];
 
   await requireFile('the Python interpreter', config.pythonPath);
   await requireFile('the daemon', config.daemonPath);
@@ -224,6 +241,8 @@ export async function main() {
 
   const notifyChange = makeNotifier({ macNotify: config.macNotify });
   const textLive = makeLiveTexter({ to: config.imessageTo });
+  const notifySearch = makeSearchNotifier({ macNotify: config.macNotify });
+  const textSearch = makeSearchTexter({ to: config.imessageTo });
   const notifyLead = makeLeadNotifier({ macNotify: config.macNotify });
   const textLead = makeLeadTexter({ to: config.imessageTo, enabled: config.imessageLeads });
 
@@ -234,6 +253,21 @@ export async function main() {
     const ceiling = entry.maxPrice === null ? 'no ceiling' : `max $${entry.maxPrice}`;
     const target = entry.sku ?? entry.offerId ?? '';
     console.log(`  ${entry.label}: ${entry.retailer} ${target} (${ceiling})`);
+  }
+
+  if (!config.searchesEnabled) {
+    console.log('Search feed disabled.');
+  } else if (searches.length === 0) {
+    console.log('Search feed: no entries.');
+  } else {
+    console.log(
+      `Search feed: ${searches.length} entries every ${config.searchesIntervalSec}s ` +
+        `(state ${config.searchesStatePath})`,
+    );
+    for (const entry of searches) {
+      const ceiling = entry.maxPrice === null ? 'no ceiling' : `max $${entry.maxPrice}`;
+      console.log(`  ${entry.label}: ${entry.url} (${entry.keywords.join(', ')}, ${ceiling})`);
+    }
   }
 
   const leadNotified = new Set();
@@ -255,6 +289,21 @@ export async function main() {
       }
     : null;
 
+  const searchCheck =
+    config.searchesEnabled && searches.length > 0
+      ? () =>
+          runSearchFeed({
+            searches,
+            fetchProducts: async (entry) =>
+              parseSearchProducts({ ok: true, products: await daemon.search(entry.url) }),
+            notifier: async (match) => {
+              await notifySearch(match);
+              textSearch(match);
+            },
+            statePath: config.searchesStatePath,
+          })
+      : null;
+
   try {
     const summary = await runPoller({
       watchlist: watches,
@@ -267,6 +316,8 @@ export async function main() {
       tickMs: config.tickMs,
       blindAlertAfter: config.blindAlertAfter,
       iterations: once ? 1 : Infinity,
+      searchCheck,
+      searchIntervalMs: config.searchesIntervalSec * 1000,
       leadCheck,
       log: console.log,
     });

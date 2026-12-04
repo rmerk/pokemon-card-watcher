@@ -19,6 +19,31 @@
 
 Validation errors name the file and the entry index. A duplicate id names the id. A missing file, invalid JSON, a non-array, an empty array, a duplicate id, and any invalid field stop the poller before the first check.
 
+## Search entry
+
+`searches.json` holds an array of search entries. The poller loads and validates it at startup. A missing file is an empty list. Invalid JSON, a non-array, a duplicate URL, or any invalid field stops the poller before the first check.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `label` | string | Name shown in logs and notifications. Must be non-empty after trimming. |
+| `url` | string | Search page. Must parse as an `http` or `https` URL. Must be unique in the file. |
+| `keywords` | string[] | Non-empty list of non-empty strings. A product matches only when every keyword is a substring of its title, ignoring case. |
+| `maxPrice` | number or null | Highest price to accept. Omitted or null accepts any price. Must be a positive finite number when set. |
+
+Validation errors name the file and the entry index. A duplicate URL names the URL instead.
+
+## Search product
+
+The daemon returns the product cards it found on the page. Node validates every field when the reply crosses the process boundary.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | string | Product title from the card link, or the card text before `Online Price` when the link has no text. |
+| `price` | number or null | First price on the card, normalized to a finite number. Null when the card has no price. |
+| `url` | string | Product page URL from the card link. |
+
+The daemon dedupes cards by product URL and skips cards with no URL.
+
 ## Observation
 
 An observation is what the daemon returns and Node validates.
@@ -177,6 +202,44 @@ A state file from an older layout is reseeded silently. A state file that is not
 
 `seen` holds the most recent post ids, newest first, capped at 500. The feed saves it after every successful fetch. A save writes `<state>.<pid>.<uuid>.tmp` and renames it into place. A fetch failure leaves the file untouched. A missing or invalid state file seeds the feed silently from the current timeline, so no old post notifies. A valid state file with an empty `seen` list is not a seed: every matching post in it notifies.
 
+## Search state file
+
+`POKE_SEARCHES_STATE_PATH` holds the search state as JSON. `searches` is keyed by the search URL:
+
+```json
+{
+  "searches": {
+    "https://www.costco.com/s?keyword=pokemon+30th+celebration": {
+      "label": "Costco 30th Celebration",
+      "checkedAt": "2026-12-04T18:02:11.000Z",
+      "keywords": ["30th"],
+      "maxPrice": 179.99,
+      "matches": [
+        {
+          "title": "Pokemon TCG 30th Celebration Ultra-Premium Collection",
+          "price": 179.99,
+          "url": "https://www.costco.com/pokemon-tcg-30th-celebration.product.100123.html"
+        }
+      ]
+    }
+  }
+}
+```
+
+`matches` holds the products that matched at the last successful check, in page order. The record's `keywords` and `maxPrice` are the entry config used for that check. The feed saves the file after each successful entry. A save writes `<state>.<pid>.<uuid>.tmp` and renames it into place. A failed fetch leaves that entry's record untouched. A missing or invalid file seeds every entry silently. A failed save logs and keeps the record in memory for the rest of the process, so the same match does not notify twice. A record for a search URL that is no longer in `searches.json` is ignored and left in place.
+
+### Search matches
+
+Each search entry is compared with its own previous record by product URL.
+
+| Previous matches | Next matches | Notification |
+|---|---|---|
+| entry absent | any | None. The record is seeded. |
+| URL absent | URL appears | The product appeared. |
+| URL present | URL present | None. |
+| URL present | URL absent | None. The match is dropped. |
+
+A change to the entry's `keywords` or `maxPrice` re-seeds the record silently. A price change on the same URL does not notify again while the URL stays in the results.
 ## Lead notification
 
 Each new matching post prints one line and, on macOS, shows a notification titled `Pokemon drop lead`.
@@ -186,6 +249,16 @@ Each new matching post prints one line and, on macOS, shows a notification title
 ```
 
 The line holds the local check time, `lead`, the matched keyword, the first 160 characters of the post text, and the post URL. A post that matches more than one keyword uses the first keyword in `POKE_LEADS_KEYWORDS` order. The first run seeds without notifying and logs the matching count and the newest matching post.
+
+## Search notification
+
+Each new matching product prints one line and, on macOS, shows a notification titled `Pokemon product found`.
+
+```
+2026-12-04 18:02:11  found  Costco 30th Celebration  $179.99  Pokemon TCG 30th Celebration Ultra-Premium Collection  https://www.costco.com/pokemon-tcg-30th-celebration.product.100123.html
+```
+
+The line holds the local check time, `found`, the entry label, the price, the product title, and the product URL. A null price reads `price unknown`. The first run of an entry seeds without notifying.
 
 ## Text notification
 
@@ -204,6 +277,14 @@ LEAD target  Target restocked the 30th UPC  https://nitter.tiekoetter.is/Pokemon
 ```
 
 The lead text holds `LEAD`, the matched keyword, the first 160 characters of the post text, and the post URL. Lead texts are off by default.
+
+Each new search match also texts when `POKE_IMESSAGE_TO` is set:
+
+```
+FOUND Costco 30th Celebration  $179.99  Pokemon TCG 30th Celebration Ultra-Premium Collection  https://www.costco.com/pokemon-tcg-30th-celebration.product.100123.html
+```
+
+The search text holds `FOUND`, the entry label, the price, the product title, and the product URL. A null price reads `price unknown`.
 
 ## Environment variables
 
@@ -226,6 +307,10 @@ The lead text holds `LEAD`, the matched keyword, the first 160 characters of the
 | `POKE_LEADS_INTERVAL_SEC` | `600` | Seconds between lead checks. Integer 60 to 3600. |
 | `POKE_LEADS_ENABLED` | `1` | `0` skips the lead feed. |
 | `POKE_LEADS_STATE_PATH` | `.state/leads.json` | Lead state file. |
+| `POKE_SEARCHES_PATH` | `searches.json` | Search entry file. A missing file is an empty list. |
+| `POKE_SEARCHES_INTERVAL_SEC` | `300` | Seconds between search checks. Integer 60 to 3600. |
+| `POKE_SEARCHES_ENABLED` | `1` | `0` skips the search feed. |
+| `POKE_SEARCHES_STATE_PATH` | `.state/searches.json` | Search state file. |
 
 ## Daemon protocol
 
@@ -236,6 +321,8 @@ The lead text holds `LEAD`, the matched keyword, the first 160 characters of the
 {"id":"r1","ok":true,"observation":{...}}
 {"id":"r2","op":"leads","url":"https://nitter.tiekoetter.is/PokemonRestocks"}
 {"id":"r2","ok":true,"posts":[...]}
+{"id":"r10","op":"search","url":"https://www.costco.com/s?keyword=pokemon+30th+celebration"}
+{"id":"r10","ok":true,"products":[...]}
 {"id":"r3","op":"hold:start","watch":{...}}
 {"id":"r3","ok":true,"signals":{...}}
 {"id":"r4","op":"hold:poll","watchId":"pc-upc-day"}
@@ -252,7 +339,7 @@ A dead daemon is respawned on the next request. A request in flight when the dae
 
 ## Limits
 
-- **One browser seat.** CloakBrowser allows one session, and a killed session holds its seat for about four minutes. The daemon is the only browser user, and the lead feed runs through it. `npm run pause` closes the browser cleanly before it returns, so a hold or a buy can start immediately; a crash costs up to four minutes of blindness.
+- **One browser seat.** CloakBrowser allows one session, and a killed session holds its seat for about four minutes. The daemon is the only browser user, and the lead and search feeds run through it. `npm run pause` closes the browser cleanly before it returns, so a hold or a buy can start immediately; a crash costs up to four minutes of blindness.
 - **Pokemon Center rate-limits.** Repeated calls produce a DataDome challenge. The status endpoint can be blocked while the page still loads, which is why the page label is the fallback. A challenge doubles the wait, up to sixteen times the base (about 32 minutes at a 120 second base), and one clean read resets it, because retrying at the base interval keeps the block alive. Detection there cannot be faster than the challenge allows; the queue is the mechanism that makes a drop winnable.
 - **Best Buy has no first-party 30th UPC listing.** All seven 30th Celebration Ultra-Premium Collection pages are marketplace-only, with resellers from $389 to $1399 against a $179.99 MSRP. The watch entries stay because a first-party listing would appear as a `Best Buy` offer on one of them.
 - **Best Buy's first-party seller string** is assumed to be `Best Buy`. It has not been observed on a 30th UPC listing because none has carried a first-party offer.
@@ -262,3 +349,5 @@ A dead daemon is respawned on the next request. A request in flight when the dae
 - **Online listing only.** No store stock, shipping estimates, or purchase limits.
 - **The Nitter mirror** can change its markup or go down. A change to `.timeline-item`, `.tweet-content`, or `.tweet-date a` breaks the lead feed until the selectors are updated.
 - **Target and Walmart are leads, not buy paths.** Their product pages have no usable first-party buy box, and their store-level endpoints are barred by their terms.
+- **The search feed reads only what the page renders.** A product the search page does not return is invisible to the feed. The Costco card link patterns, the price pattern, and the 7 second render wait are fixed; a markup change breaks the search until they are updated.
+- **The search feed compares product URLs.** A product whose URL changes notifies again, and the feed never opens the product page, so it cannot confirm stock or the seller.

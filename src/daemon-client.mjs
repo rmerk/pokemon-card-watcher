@@ -142,6 +142,10 @@ export function startDaemon({
       const reply = await request({ op: 'leads', url });
       return reply.posts;
     },
+    async search(url) {
+      const reply = await request({ op: 'search', url });
+      return reply.products;
+    },
     async holdStart(holdId, url) {
       const reply = await request({ op: 'hold:start', holdId, url });
       return reply.signals;
