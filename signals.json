@@ -1,0 +1,61 @@
+[
+  {
+    "id": "tcg-drop-radar",
+    "kind": "feed",
+    "label": "TCG Drop Radar newsletter",
+    "url": "https://buttondown.com/tcgdropradar/rss",
+    "keywords": ["queue", "drawing", "restock", "invite", "live", "open", "in stock", "drop"],
+    "minIntervalSec": 900
+  },
+  {
+    "id": "restock-discord",
+    "kind": "discord",
+    "label": "Restock alerts followed into my Discord server",
+    "enabled": false,
+    "guildId": "0",
+    "channelId": "0",
+    "keywords": ["pokemon center", "target", "walmart", "best buy", "costco", "gamestop", "amazon", "queue", "drawing", "restock"],
+    "minIntervalSec": 300
+  },
+  {
+    "id": "pc-queue",
+    "kind": "queue",
+    "label": "Pokemon Center waiting room",
+    "enabled": false,
+    "retailer": "Pokemon Center",
+    "url": "https://www.pokemoncenter.com/",
+    "minIntervalSec": 1800
+  },
+  {
+    "id": "bb-api-etb",
+    "kind": "bestbuy",
+    "label": "30th ETB (Best Buy API)",
+    "sku": "6685559",
+    "maxPrice": 49.99,
+    "minIntervalSec": 900
+  },
+  {
+    "id": "bb-api-upc",
+    "kind": "bestbuy",
+    "label": "30th UPC Day or Night (Best Buy API)",
+    "sku": "13284582",
+    "maxPrice": 179.99,
+    "minIntervalSec": 900
+  },
+  {
+    "id": "bb-api-tin",
+    "kind": "bestbuy",
+    "label": "30th ex Tin (Best Buy API)",
+    "sku": "6685561",
+    "maxPrice": 21.99,
+    "minIntervalSec": 900
+  },
+  {
+    "id": "bb-api-binder",
+    "kind": "bestbuy",
+    "label": "30th Binder Collection (Best Buy API)",
+    "sku": "13213784",
+    "maxPrice": 31.99,
+    "minIntervalSec": 900
+  }
+]

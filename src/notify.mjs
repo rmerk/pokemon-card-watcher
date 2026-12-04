@@ -58,7 +58,7 @@ export function formatSearchMatch({ checkedAt, entry, product }) {
 
 // Text is untrusted, so it travels as argv and never touches a shell.
 // The -- stops osascript from reading the text as options.
-function showMacNotification(title, body, log) {
+export function showMacNotification(title, body, log) {
   execFile(
     'osascript',
     [
