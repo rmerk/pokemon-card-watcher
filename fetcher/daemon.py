@@ -322,7 +322,11 @@ class PokemonCenterAdapter(Adapter):
         """
         try:
             page.reload(wait_until="domcontentloaded", timeout=45_000)
-            page.wait_for_timeout(3000)
+            page.wait_for_function(
+                """() => /add to cart|add to bag|sold out|out of stock|unavailable|coming soon/i
+                    .test(document.body ? document.body.innerText : '')""",
+                timeout=8000,
+            )
         except Exception as err:  # noqa: BLE001 - a failed reload is one observation
             return CHALLENGE, None, f"http {status} on product status, reload failed: {err}"
         if is_challenge_page(page):
